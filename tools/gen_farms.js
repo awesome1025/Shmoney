@@ -1,0 +1,386 @@
+// Generates Shmoney/Data_Farms.lua: the farm list the addon shows.
+// Usage: node tools/gen_farms.js            (needs data/vmangos/mangos.sqlite, see tools/fetch_vmangos.js)
+// Env:   NOFOREVER=1  ignore Forever-measured drop rates;  TOP_MOBS=120
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const { load } = require("./farmgen/model.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const M = load({ noForever: !!process.env.NOFOREVER });
+const q = M.q;
+// Openable containers (junkboxes, Mithril Bound Trunks): worth the larger of their price and their expected
+// contents (items + coin). CONTENTS is written out so the addon's predictions use it too; tracking counts the
+// contents when you open the box, so the box itself stays at its own price in sessions.
+const CONTENTS = {};
+{
+  const money = {}; for (const r of q("select entry, min_money_loot a, max_money_loot b from item_template where max_money_loot > 0")) money[r.entry] = (r.a + r.b) / 2;
+  const basePrice = M.price;
+  M.price = id => {
+    const pr = basePrice(id);
+    if (!pr._c) {
+      pr._c = true;
+      const rows = q(`select * from item_loot_template where entry = ? and ${inPatch}`, id);
+      if (rows.length || money[id]) {
+        const v = Object.entries(rows.length ? M.ev(rows) : {}).reduce((t, [it, c]) => t + c * M.price(it).p, 0) + (money[id] || 0);
+        if (v > pr.p) { pr.p = v; pr.src = "contents"; CONTENTS[id] = Math.round(v); }
+      }
+    }
+    return pr;
+  };
+}
+const inPatch = "patch_min <= 10 and patch_max >= 10";
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const r1 = x => Math.round(x * 10) / 10;
+
+// Top items by value per hour -> [{id, perHour, rare}], plus the value of everything else (static, vendor-ish).
+function itemList(counts, perEvent, keep = 8) {
+  const rows = [];
+  for (const [id, c] of Object.entries(counts)) {
+    const pr = M.price(id); const v = c * perEvent * pr.p; if (v <= 0) continue;
+    const rare = c < 0.02 || (M.items[id] && M.items[id].class === 9);
+    rows.push({ id: +id, perHour: c * perEvent, value: v, rare, src: pr.src });
+  }
+  rows.sort((a, b) => b.value - a.value);
+  const steady = rows.filter(r => !r.rare), rare = rows.filter(r => r.rare);
+  const kept = steady.slice(0, keep).concat(rare.slice(0, 3));
+  const other = steady.slice(keep).reduce((s, r) => s + r.value, 0);
+  const rareOther = rare.slice(3).reduce((s, r) => s + r.value, 0);
+  return { kept, other, rareOther };
+}
+
+// ---------------------------------------------------------------------------------- layering
+// WoW Forever has layers: each has its own spawns, so hopping layers raises any spawn-limited rate.
+// layers = value multiplier for 1..4 layers (relative to 1), with ~5% of time lost per extra layer to hopping.
+// Only spawn-limited farms gain; a farm already limited by your kill or travel speed stays at 1.
+const MAX_LAYERS = 4, HOP_COST = 0.05;
+const layerScale = rateFor => { const base = rateFor(1); if (!(base > 0)) return undefined;
+  const out = [1]; for (let L = 2; L <= MAX_LAYERS; L++) out.push(r1x(Math.max(1, rateFor(L) / base * (1 - HOP_COST * (L - 1)))));
+  return out.every(x => x === 1) ? undefined : out; };
+const r1x = x => Math.round(x * 100) / 100;
+
+// Skinning skill needed for a mob level (classic formula).
+const skinReq = lvl => Math.min(300, lvl <= 10 ? 1 : lvl <= 20 ? (lvl - 10) * 10 : lvl * 5);
+
+// Fishing: zone skill per area (falls back to the parent zone). Catch chance = skill (incl. lure) - zone + 5, so
+// you need the zone skill to catch anything and zone + 95 for no getaways.
+const FISH_SKILL = {}; for (const r of q("select entry, skill from skill_fishing_base_level")) FISH_SKILL[r.entry] = r.skill;
+const AREA = {}; for (const r of q("select entry, zone_id, name from area_template")) AREA[r.entry] = r;
+const AREA_BY_NAME = {}; for (const r of Object.values(AREA)) if (!r.zone_id) AREA_BY_NAME[r.name] = r.entry;
+const fishSkill = entry => FISH_SKILL[entry] ?? (AREA[entry] && FISH_SKILL[AREA[entry].zone_id]);
+
+// ---------------------------------------------------------------------------------- mob grinds
+function mobFarms() {
+  const R = 100, TOP = +(process.env.TOP_MOBS || 120);
+  const killSecs = v => (v.lvlMax >= 57 ? 36 : v.lvlMax >= 52 ? 30 : v.lvlMax >= 45 ? 24 : v.lvlMax >= 38 ? 20 : 17) + (v.skinnable ? 4 : 0);
+  const spawns = [];
+  for (const s of q(`select guid, id, id2, id3, id4, id5, map, position_x x, position_y y, spawntimesecsmin a, spawntimesecsmax b from creature where map in (0,1) and ${inPatch}`)) {
+    const ids = [s.id, s.id2, s.id3, s.id4, s.id5].filter(Boolean);
+    const f = M.creaturePool(s.guid);
+    for (const id of ids) {
+      const v = M.mob(id); if (!v || v.lvlMax < 10) continue;
+      spawns.push({ map: s.map, x: s.x, y: s.y, v, rate: f / ids.length * 3600 / Math.max(60, (s.a + s.b) / 2) });
+    }
+  }
+  const cells = {}; const ck = (m, x, y) => m + ":" + Math.floor(x / R) + ":" + Math.floor(y / R);
+  for (const s of spawns) (cells[ck(s.map, s.x, s.y)] = cells[ck(s.map, s.x, s.y)] || []).push(s);
+  const near = s => { const out = []; const cx = Math.floor(s.x / R), cy = Math.floor(s.y / R);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of cells[s.map + ":" + (cx + i) + ":" + (cy + j)] || []) if (Math.hypot(o.x - s.x, o.y - s.y) <= R) out.push(o); return out; };
+  const res = [];
+  for (const c of spawns) {
+    const nb = near(c).sort((a, b) => b.v.total / killSecs(b.v) - a.v.total / killSecs(a.v));
+    let budget = 3600, kills = 0, val = 0; const sel = [];
+    for (const s of nb) { const t = killSecs(s.v); const k = Math.min(s.rate, budget / t); if (k <= 0) break; budget -= k * t; kills += k; val += k * s.v.total; sel.push([s, k]); }
+    res.push({ c, kills, gph: val, sel, n: nb.length, nb });
+  }
+  res.sort((a, b) => b.gph - a.gph);
+  const picked = [], seen = new Set(), perBracket = {};
+  for (const r of res) {
+    const mix = {}; for (const [s, k] of r.sel) mix[s.v.name] = (mix[s.v.name] || 0) + k;
+    const main = Object.entries(mix).sort((a, b) => b[1] - a[1])[0]; if (!main) continue;
+    const loc = M.locate(r.c.map, r.c.x, r.c.y); if (!loc) continue;
+    const key = loc.zone + "|" + main[0];
+    if (seen.has(key) || picked.some(p => p.r.c.map === r.c.map && Math.hypot(p.r.c.x - r.c.x, p.r.c.y - r.c.y) < 300)) continue;
+    const lvl = Math.max(...r.sel.map(([s]) => s.v.lvlMax)); const br = Math.floor(lvl / 10);
+    const inTop = picked.length < TOP; const bracketNeed = (perBracket[br] || 0) < 8;
+    if (!inTop && !bracketNeed) continue;
+    seen.add(key); perBracket[br] = (perBracket[br] || 0) + 1;
+    picked.push({ r, mix, loc });
+  }
+  return picked.map(({ r, mix, loc }) => {
+    const counts = {}; let coin = 0, fv = 0; const lv = [];
+    for (const [s, k] of r.sel) {
+      coin += k * s.v.coin; if (s.v.forever) fv += k; lv.push(s.v.lvlMin, s.v.lvlMax);
+      for (const [id, c] of Object.entries(s.v.counts)) counts[id] = (counts[id] || 0) + c * k;
+    }
+    const il = itemList(counts, 1);
+    const mobs = Object.entries(mix).sort((a, b) => b[1] - a[1]).map(([n]) => n);
+    const skin = r.sel.some(([s, k]) => s.v.skinnable && k > r.kills * 0.3);
+    const name = mobs.slice(0, 2).join(" & ");
+    const greedy = L => { let budget = 3600, val = 0; for (const s of r.nb) { const t = killSecs(s.v); const k = Math.min(s.rate * L, budget / t); if (k <= 0) break; budget -= k * t; val += k * s.v.total; } return val; };
+    const lvMax = Math.max(...lv);
+    return {
+      id: "mob:" + slug(loc.zone) + ":" + slug(mobs[0]), type: "mob", name, zone: loc.zone, x: loc.x, y: loc.y,
+      lvlMin: Math.min(...lv), lvlMax: Math.max(...lv), mobs: mobs.slice(0, 6), perHour: r1(r.kills), unit: "kills",
+      coinPH: Math.round(coin), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
+      skinning: skin, forever: r.kills ? Math.round(100 * fv / r.kills) : 0, predGPH: Math.round(r.gph + 0),
+      layers: layerScale(greedy), req: skin ? { skinning: skinReq(lvMax) } : undefined,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------------- herb & ore routes
+const HERB_SKILL = { Peacebloom: 1, Silverleaf: 1, Earthroot: 15, Mageroyal: 50, Briarthorn: 70, Stranglekelp: 85, Bruiseweed: 100,
+  "Wild Steelbloom": 115, "Grave Moss": 120, Kingsblood: 125, Liferoot: 150, Fadeleaf: 160, Goldthorn: 170, "Khadgar's Whisker": 185,
+  Wintersbite: 195, Firebloom: 205, "Purple Lotus": 210, "Arthas' Tears": 220, Sungrass: 230, Blindweed: 235, "Ghost Mushroom": 245,
+  Gromsblood: 250, "Golden Sansam": 260, Dreamfoil: 270, "Mountain Silversage": 280, Plaguebloom: 285, Icecap: 290, "Black Lotus": 300 };
+const ORE_SKILL = { "Copper Vein": 1, "Tin Vein": 65, "Incendicite Mineral Vein": 65, "Silver Vein": 75, "Lesser Bloodstone Deposit": 75,
+  "Iron Deposit": 125, "Indurium Mineral Vein": 150, "Gold Vein": 155, "Mithril Deposit": 175, "Truesilver Deposit": 230,
+  "Dark Iron Deposit": 230, "Small Thorium Vein": 245, "Rich Thorium Vein": 275 };
+function nodeKind(name) {
+  const base = name.replace(/^Ooze Covered /, "");
+  if (HERB_SKILL[name] != null) return { kind: "herb", skill: HERB_SKILL[name] };
+  for (const [k, s] of Object.entries(ORE_SKILL)) if (base === k || base.replace(/s$/, "") === k) return { kind: "ore", skill: s };
+  return null;
+}
+function nodeFarms() {
+  const goT = {};
+  for (const r of q("select entry, name, type, data1, data4, data5, patch from gameobject_template order by patch")) if (r.patch <= 10) goT[r.entry] = r;
+  const byZone = {};
+  for (const s of q(`select guid, id, map, position_x x, position_y y, spawntimesecsmin a, spawntimesecsmax b from gameobject where map in (0,1) and ${inPatch}`)) {
+    const t = goT[s.id]; if (!t || t.type !== 3) continue;
+    const nk = nodeKind(t.name); if (!nk) continue;
+    const loc = M.locate(s.map, s.x, s.y); if (!loc) continue;
+    const k = nk.kind + "|" + loc.zone;
+    const z = byZone[k] = byZone[k] || { kind: nk.kind, zone: loc.zone, map: s.map, nodes: {}, active: 0, xs: [], ys: [], resp: [] };
+    const f = M.goPool(s.guid);
+    z.active += f; z.xs.push(s.x); z.ys.push(s.y); z.resp.push(Math.max(60, (s.a + s.b) / 2));
+    const n = z.nodes[t.name] = z.nodes[t.name] || { skill: nk.skill, active: 0, loot: t.data1, uses: Math.max(1, ((t.data4 || 0) + (t.data5 || 0)) / 2) };
+    n.active += f;
+  }
+  const out = [];
+  for (const z of Object.values(byZone)) {
+    if (z.active < 6) continue;
+    const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(p * (s.length - 1))]; };
+    const area = (pct(z.xs, 0.95) - pct(z.xs, 0.05)) * (pct(z.ys, 0.95) - pct(z.ys, 0.05));
+    const spacing = Math.sqrt(area / z.active) * 1.3; // route inefficiency
+    const secs = spacing / 11 + 5;                      // 60% mount (~11 yd/s) + gather time
+    const respawn = z.resp.reduce((s, x) => s + x, 0) / z.resp.length;
+    const rateL = L => Math.min(3600 / secs, z.active * L * 3600 / respawn, 55) * 0.7; // cap 55 nodes/h, 30% lost to other gatherers
+    const perHour = rateL(1);
+    const counts = {}; let skillMax = 0, skillMin = 999;
+    for (const [name, n] of Object.entries(z.nodes)) {
+      const share = n.active / z.active; skillMax = Math.max(skillMax, n.skill); skillMin = Math.min(skillMin, n.skill);
+      const c = M.ev(M.goLoot[n.loot]);
+      for (const [id, k] of Object.entries(c)) counts[id] = (counts[id] || 0) + k * share * n.uses;
+    }
+    const il = itemList(counts, perHour);
+    const gph = il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
+    const top = Object.entries(z.nodes).sort((a, b) => b[1].active - a[1].active).slice(0, 5).map(([n, v]) => `${n} (${v.skill})`);
+    const zx = (Z => Z ? null : null)(M.zones[z.zone]);
+    out.push({ id: z.kind + ":" + slug(z.zone), type: z.kind, name: (z.kind === "herb" ? "Herbs: " : "Ore: ") + z.zone, zone: z.zone,
+      lvlMin: skillMin, lvlMax: skillMax, skillReq: skillMin, mobs: top, perHour: r1(perHour), unit: "nodes",
+      coinPH: 0, otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept, predGPH: Math.round(gph), activeNodes: r1(z.active),
+      layers: layerScale(rateL), req: { [z.kind === "herb" ? "herbalism" : "mining"]: skillMin, mainNodes: skillMax } });
+  }
+  return out.sort((a, b) => b.predGPH - a.predGPH);
+}
+
+// ---------------------------------------------------------------------------------- fishing
+function fishFarms() {
+  const area = {}; for (const r of q("select entry, map_id, zone_id, name from area_template")) area[r.entry] = r;
+  const out = [];
+  const CATCH_PH = 180; // ~20 s per catch including recasts and moving
+  for (const [entry, rows] of Object.entries(M.fishLoot)) {
+    const a = area[entry]; if (!a || (a.map_id !== 0 && a.map_id !== 1)) continue;
+    const counts = M.ev(rows);
+    const fishShare = Object.entries(counts).filter(([id]) => /^Raw |Fish|Snapper|Eel|Sagefish|Mightfish|Yellowtail|Salmon|Lobster|Catfish|Mackerel|Clam|Crawdad|Squid|Bass|Grouper|Pike|Trout/.test((M.items[id] || {}).name || "")).reduce((t, [, c]) => t + c, 0);
+    if (fishShare < 0.5) continue; // lava, quest-only or junk tables
+    const il = itemList(counts, CATCH_PH, 6);
+    const gph = il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
+    const zone = a.zone_id && area[a.zone_id] ? area[a.zone_id].name : a.name;
+    const fz = fishSkill(+entry);
+    out.push({ id: "fish:" + slug(a.name), type: "fish", name: "Fishing: " + a.name + (zone !== a.name ? " (" + zone + ")" : ""), zone,
+      req: fz != null ? { fishing: fz, fishingClean: Math.min(fz + 95, 425) } : undefined,
+      mobs: [], perHour: CATCH_PH, unit: "catches", coinPH: 0, otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept, predGPH: Math.round(gph) });
+  }
+  // fishing schools (pools)
+  const pools = {};
+  // latest template version per pool (some pools, e.g. Patch of Elemental Water, only exist from patch 7)
+  const tmpl = {}; for (const t of q("select * from gameobject_template where type = 25 order by patch")) if (t.patch <= 10) tmpl[t.entry] = t;
+  for (const r of q(`select id, map, position_x x, position_y y, spawntimesecsmin a from gameobject where map in (0,1) and ${inPatch}`)) {
+    const t = tmpl[r.id]; if (!t) continue;
+    const loc = M.locate(r.map, r.x, r.y); if (!loc) continue;
+    const k = t.name + "|" + loc.zone;
+    const p = pools[k] = pools[k] || { name: t.name, zone: loc.zone, n: 0, loot: t.data1, catches: Math.max(1, (t.data2 + t.data3) / 2), respawn: 0, spots: [] };
+    p.n++; p.respawn += Math.max(60, r.a || 300);
+    if (p.spots.length < 12) p.spots.push([Math.round(loc.x * 10) / 10, Math.round(loc.y * 10) / 10]);
+  }
+  for (const p of Object.values(pools)) {
+    if (p.n < 3) continue;
+    const counts = M.ev(M.fishLoot[p.loot] || M.goLoot[p.loot]);
+    // pool hopping: ~120 casts/h if pools are dense, otherwise limited by how many pools respawn per hour
+    // (spawns x 3600/respawn x casts per pool), with 30% lost to travel and other fishers.
+    const po = (M.OVERRIDE._pools || {})[p.name] || {};
+    const avgRespawn = po.respawnMin ? po.respawnMin * 60 : p.respawn / p.n; // Forever-observed respawn beats classic
+    const rateL = L => Math.min(120, p.n * L * (3600 / avgRespawn) * p.catches * 0.7);
+    const PH = Math.round(rateL(1));
+    const fz = fishSkill(AREA_BY_NAME[p.zone]);
+    const il = itemList(counts, PH, 6);
+    const gph = il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
+    if (gph <= 0) continue;
+    out.push({ id: "fish:" + slug(p.name) + ":" + slug(p.zone), type: "fish", name: p.name + (/Wreckage/.test(p.name) ? " - trunks" : "") + " (" + p.zone + ")", zone: p.zone, mobs: [p.n + " pools"], spots: p.n <= 12 ? p.spots : undefined,
+      x: p.n <= 12 ? p.spots[0][0] : undefined, y: p.n <= 12 ? p.spots[0][1] : undefined,
+      layers: layerScale(rateL), req: fz != null ? { fishing: fz, fishingClean: Math.min(fz + 95, 425) } : undefined,
+      respawnMin: Math.round(avgRespawn / 60), castsPerPool: p.catches,
+      warning: po.warning, perHour: PH, unit: "catches", coinPH: 0, otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept, predGPH: Math.round(gph) });
+  }
+  const seenName = new Set();
+  return out.sort((a, b) => b.predGPH - a.predGPH).filter(f => { if (seenName.has(f.name)) return false; seenName.add(f.name); return true; }).slice(0, 40);
+}
+
+// ---------------------------------------------------------------------------------- solo dungeon routes
+// Hand-written routes (tools/farmgen/solo_routes.json), priced from exactly the mobs each route kills or pickpockets.
+const RUNS_CAP = 5; // WoW Forever: 5 instance entries per hour
+function soloRoutes() {
+  const spec = JSON.parse(fs.readFileSync(path.join(__dirname, "farmgen", "solo_routes.json"), "utf8"));
+  const byName = n => q("select entry, pickpocket_loot_id, gold_min, gold_max from creature_template where name = ? order by patch desc limit 1", n)[0];
+  const out = [];
+  for (const r of spec.routes) {
+    const counts = {}; let coin = 0, kills = 0, picks = 0, lvlMax = 0;
+    const add = (src, mult) => { for (const [id, c] of Object.entries(src)) counts[id] = (counts[id] || 0) + c * mult; };
+    for (const k of r.kill || []) {
+      const t = byName(k.mob); if (!t) throw new Error(r.id + ": unknown mob " + k.mob);
+      const v = M.mob(t.entry, { allowElite: true }); if (!v) continue;
+      const n = k.count === "all" ? q("select count(*) c from creature where id = ? and " + inPatch, t.entry)[0].c : k.count;
+      kills += n; coin += v.coin * n; add(v.counts, n); lvlMax = Math.max(lvlMax, v.lvlMax);
+    }
+    for (const k of r.pickpocket || []) {
+      const t = byName(k.mob); if (!t || !t.pickpocket_loot_id) throw new Error(r.id + ": no pickpocket loot for " + k.mob);
+      const rows = q(`select * from pickpocketing_loot_template where entry = ? and ${inPatch}`, t.pickpocket_loot_id);
+      // pickpocketing also rolls the mob's coin range (MaNGOS-family servers); the kill coin is separate
+      picks += k.count; add(M.ev(rows), k.count); coin += (t.gold_min + t.gold_max) / 2 * k.count;
+    }
+    for (const k of r.chest || []) {
+      const go = q("select data1 from gameobject_template where name = ? and type = 3 order by patch desc limit 1", k.object)[0];
+      if (!go || !M.goLoot[go.data1]) throw new Error(r.id + ": no chest loot for " + k.object);
+      add(M.ev(M.goLoot[go.data1]), k.count);
+    }
+    const runsPH = Math.min(RUNS_CAP, 60 / r.runMinutes);
+    const il = itemList(counts, runsPH, 8);
+    const perRun = coin + itemList(counts, 1, 99).kept.reduce((s, x) => s + (x.rare ? 0 : x.value), 0) + itemList(counts, 1, 99).other;
+    out.push({ id: "dungeon:" + r.id, type: "dungeon", name: r.name, zone: r.dungeon, instanceMap: r.map || undefined,
+      lvlMin: r.minLevel, lvlMax: Math.max(lvlMax, r.minLevel), classes: r.classes, profession: r.profession,
+      mobs: [(kills ? kills + " kills" : "") + (picks ? (kills ? ", " : "") + picks + " pickpockets" : "") || "no classic data"],
+      steps: r.steps, warning: r.warning, reportedGPH: r.reported, reportedText: r.reportedText, source: r.source, requires: r.requires,
+      runMinutes: r.runMinutes, perHour: r1(runsPH), unit: "runs",
+      coinPH: Math.round(coin * runsPH), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
+      predPerRun: Math.round(perRun), predGPH: Math.round(perRun * runsPH), killsPerRun: kills });
+  }
+  const mid = f => f.reportedGPH ? (f.reportedGPH[0] + f.reportedGPH[1]) / 2 * 1e4 : f.predGPH;
+  return out.sort((a, b) => mid(b) - mid(a));
+}
+
+// ---------------------------------------------------------------------------------- low-level dungeons at 60
+// Instances whose mobs are all level 50 or lower: a level 60 of any class can full-clear them solo.
+// Run time = 3 min in/out + ~12 s per mob (pull, kill, loot); max 5 runs/hour. Rare spawns are left out.
+const LOW_REPORTED = { "Scarlet Monastery": [10, 15] }; // player reports on Forever (pixelnitro.com)
+const LOW_NOTES = { "Uldaman": "Forever: Obsidian Sentinel blues now sell for half vendor price (hotfix Nov 23)." };
+function lowLevelClears() {
+  const maps = {}; for (const r of q("select entry, map_type, map_name from map_template order by patch")) maps[r.entry] = r;
+  const out = [];
+  for (const m of Object.values(maps)) {
+    if (m.map_type !== 1 || /unused|test|cashtest/i.test(m.map_name) || m.map_name === "Caverns of Time") continue;
+    const counts = {}; let coin = 0, kills = 0, lmin = 99, lmax = 0;
+    for (const s of q(`select id from creature where map = ? and ${inPatch}`, m.entry)) {
+      const v = M.mob(s.id, { allowElite: true }); if (!v || v.rank === 2 || v.rank === 4) continue;
+      kills++; coin += v.coin; lmin = Math.min(lmin, v.lvlMin); lmax = Math.max(lmax, v.lvlMax);
+      for (const [id, c] of Object.entries(v.counts)) counts[id] = (counts[id] || 0) + c;
+    }
+    if (!kills || lmax > 50) continue;
+    const runMin = Math.round((3 + kills * 12 / 60) * 2) / 2;
+    const runsPH = Math.min(RUNS_CAP, 60 / runMin);
+    const il = itemList(counts, runsPH, 8);
+    const all = itemList(counts, 1, 99);
+    const perRun = coin + all.kept.reduce((t, x) => t + (x.rare ? 0 : x.value), 0) + all.other;
+    out.push({ id: "dungeon:clear-" + slug(m.map_name), type: "dungeon", name: m.map_name + ": full clear at 60", zone: m.map_name, instanceMap: m.entry,
+      lvlMin: 60, lvlMax: lmax, mobs: [kills + " kills"], lowLevel: true,
+      reportedGPH: LOW_REPORTED[m.map_name], warning: LOW_NOTES[m.map_name],
+      requires: ["Any level 60 (mobs " + lmin + "-" + lmax + "). AoE classes clear it fastest."],
+      steps: ["Clear everything, loot it all, vendor greys and the boss gear.", "Reset outside. Forever allows 5 entries per hour."],
+      runMinutes: runMin, perHour: r1(runsPH), unit: "runs",
+      coinPH: Math.round(coin * runsPH), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
+      predPerRun: Math.round(perRun), predGPH: Math.round(perRun * runsPH), killsPerRun: kills });
+  }
+  return out.sort((a, b) => b.predGPH - a.predGPH);
+}
+
+// (old: value of a full clear of every instance - replaced by soloRoutes, kept for reference)
+function dungeonFarms() {
+  const maps = {}; for (const r of q("select entry, map_type, map_name, player_limit from map_template order by patch")) maps[r.entry] = r;
+  const out = [];
+  for (const m of Object.values(maps)) {
+    if (m.map_type !== 1 || /unused|test|cashtest/i.test(m.map_name) || m.map_name === "Caverns of Time") continue;
+    const counts = {}; let coin = 0, kills = 0, elites = 0, lmin = 99, lmax = 0;
+    for (const s of q(`select id from creature where map = ? and ${inPatch}`, m.entry)) {
+      const v = M.mob(s.id, { allowElite: true }); if (!v) continue;
+      kills++; if (v.rank > 0) elites++; coin += v.coin; lmin = Math.min(lmin, v.lvlMin); lmax = Math.max(lmax, v.lvlMax);
+      for (const [id, c] of Object.entries(v.counts)) counts[id] = (counts[id] || 0) + c;
+    }
+    if (!kills) continue;
+    const il = itemList(counts, 1);
+    const perRun = coin + il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
+    out.push({ id: "dungeon:" + slug(m.map_name), type: "dungeon", name: m.map_name + " (full clear)", zone: m.map_name, instanceMap: m.entry,
+      lvlMin: lmin, lvlMax: lmax, mobs: [kills + " kills, " + elites + " elite/boss"], perHour: null, perRun: 1, unit: "runs",
+      coinPR: Math.round(coin), otherPR: Math.round(il.other), rareOtherPR: Math.round(il.rareOther), items: il.kept, predPerRun: Math.round(perRun), killsPerRun: kills });
+  }
+  return out.sort((a, b) => b.predPerRun - a.predPerRun);
+}
+
+// Items that only ever come as an uncommon extra (< 25% per gather) from herb/ore nodes or skinning.
+function scarceIDs() {
+  const low = {}, common = new Set();
+  const scan = c => { for (const [id, k] of Object.entries(c)) (k < 0.25 ? (low[id] = true) : common.add(id)); };
+  for (const r of q("select name, data1 from gameobject_template where type = 3")) if (nodeKind(r.name) && M.goLoot[r.data1]) scan(M.ev(M.goLoot[r.data1]));
+  for (const r of q("select distinct skinning_loot_id l from creature_template where skinning_loot_id > 0")) {
+    const rows = q(`select * from skinning_loot_template where entry = ? and ${inPatch}`, r.l); if (rows.length) scan(M.ev(rows)); }
+  return Object.keys(low).filter(id => !common.has(id) && M.items[id] && M.items[id].quality > 0 && M.items[id].class === 7).map(Number).sort((a, b) => a - b);
+}
+
+// ---------------------------------------------------------------------------------- write Lua
+function lua(v, ind = "") {
+  if (v === null || v === undefined) return "nil";
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "number") return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : "nil";
+  if (typeof v === "string") return '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"';
+  if (Array.isArray(v)) return "{" + v.map(x => lua(x, ind)).join(",") + "}";
+  return "{" + Object.entries(v).filter(([, x]) => x !== undefined && x !== null).map(([k, x]) => (/^[a-zA-Z_]\w*$/.test(k) ? k : /^[0-9]+$/.test(k) ? "[" + k + "]" : "[" + lua(k) + "]") + "=" + lua(x, ind)).join(",") + "}";
+}
+const farms = [...mobFarms(), ...nodeFarms(), ...fishFarms(), ...soloRoutes(), ...lowLevelClears()];
+const itemNames = {};
+for (const f of farms) {
+  f.map = M.uiMapID[f.zone];
+  f.items = f.items.map(r => { itemNames[r.id] = (M.items[r.id] || {}).name; return [r.id, r1(r.perHour), r.rare ? 1 : 0, Math.round(r.value)]; });
+  const ms = M.measured[f.id]; if (ms) f.measured = ms;
+}
+const header = `-- Shmoney farm list. GENERATED by tools/gen_farms.js on ${new Date().toISOString()} - do not edit.
+-- Sources: vMaNGOS classic world DB (spawns, respawns, loot, coin), Forever-measured drop rates where
+-- known, TSM region sale prices + Auctionator scan (used only for ranking; the addon reprices live).
+-- items = { itemID, unitsPerHour (per run for dungeons), rare(1/0), valueAtGenTime(copper) }
+local _, ns = ...
+ns.FARMS_GENERATED = ${Math.floor(Date.now() / 1000)}
+`;
+const body = "ns.FARMS = {\n" + farms.map(f => "  " + lua(f)).join(",\n") + "\n}\nns.FARM_ITEM_NAMES = " + lua(itemNames) + "\n"
+  + "-- scarce gathering materials (Bountiful Harvest): uncommon extra drops from herb/ore nodes and skinning\nns.FARM_SCARCE = {"
+  + scarceIDs().map(id => `[${id}]=true`).join(",") + "}\n"
+  + "-- openable containers: expected contents value (items + coin), used in predictions only\nns.FARM_CONTENTS = " + lua(CONTENTS) + "\n"
+  + "-- vendor sell prices, used until the client has the item cached\nns.ITEM_SELL = " + lua(Object.fromEntries(Object.keys(itemNames).map(id => [id, (M.items[id] || {}).sell_price || 0]))) + "\n"
+  + "-- region sold per day at generation (TSM), for the slow-seller discount when TSM isn't installed\nns.ITEM_SOLD = "
+  + lua(Object.fromEntries(Object.keys(itemNames).filter(id => M.soldPerDay(id) != null).map(id => [id, Math.round(M.soldPerDay(id) * 100) / 100]))) + "\n"
+  + "-- grey items: always vendor price (their AH sales are mostly RMT gold transfers)\nns.FARM_JUNK = {"
+  + Object.keys(itemNames).filter(id => (M.items[id] || {}).quality === 0).map(id => `[${id}]=true`).join(",") + "}\n";
+fs.writeFileSync(path.join(ROOT, "Shmoney", "Data_Farms.lua"), header + body);
+const by = {}; for (const f of farms) by[f.type] = (by[f.type] || 0) + 1;
+console.log("wrote Shmoney/Data_Farms.lua:", JSON.stringify(by));
+const show = (t, k) => farms.filter(f => f.type === t).slice(0, 6).forEach(f => console.log(`  ${t.padEnd(7)} ${((f[k] || 0) / 1e4).toFixed(1).padStart(6)}g  ${f.name} [${f.zone} ${f.x ?? ""},${f.y ?? ""}]`));
+show("mob", "predGPH"); show("herb", "predGPH"); show("ore", "predGPH"); show("fish", "predGPH"); show("dungeon", "predGPH");

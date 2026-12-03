@@ -1,0 +1,146 @@
+﻿{
+    "Wicked Leather Gauntlets":  {
+                                     "buy":  12000,
+                                     "name":  "Pattern: Wicked Leather Gauntlets",
+                                     "prof":  "Leatherworking",
+                                     "itemId":  15725
+                                 },
+    "Enchant Shield - Greater Stamina":  {
+                                             "buy":  12000,
+                                             "name":  "Formula: Enchant Shield - Greater Stamina",
+                                             "prof":  "Enchanting",
+                                             "itemId":  16217
+                                         },
+    "Heavy Scorpid Bracers":  {
+                                  "buy":  12000,
+                                  "name":  "Pattern: Heavy Scorpid Bracers",
+                                  "prof":  "Leatherworking",
+                                  "itemId":  15724
+                              },
+    "Ornate Thorium Handaxe":  {
+                                   "buy":  16000,
+                                   "name":  "Plans: Ornate Thorium Handaxe",
+                                   "prof":  "Blacksmithing",
+                                   "itemId":  12819
+                               },
+    "Venomspew Cord":  {
+                           "buy":  75000,
+                           "name":  "Pattern: Venomspew Cord",
+                           "prof":  "Tailoring",
+                           "itemId":  275581
+                       },
+    "Runecloth Boots":  {
+                            "buy":  20000,
+                            "name":  "Pattern: Runecloth Boots",
+                            "prof":  "Tailoring",
+                            "itemId":  14488
+                        },
+    "Venomspew Footpads":  {
+                               "buy":  75000,
+                               "name":  "Pattern: Venomspew Footpads",
+                               "prof":  "Tailoring",
+                               "itemId":  275582
+                           },
+    "Ebon Shiv":  {
+                      "buy":  10000,
+                      "name":  "Plans: Ebon Shiv",
+                      "prof":  "Blacksmithing",
+                      "itemId":  8030
+                  },
+    "Enchant Cloak - Minor Agility":  {
+                                          "buy":  800,
+                                          "name":  "Formula: Enchant Cloak - Minor Agility",
+                                          "prof":  "Enchanting",
+                                          "itemId":  11039
+                                      },
+    "Enchant Cloak - Superior Defense":  {
+                                             "buy":  20000,
+                                             "name":  "Formula: Enchant Cloak - Superior Defense",
+                                             "prof":  "Enchanting",
+                                             "itemId":  16224
+                                         },
+    "Lesser Mana Oil":  {
+                            "buy":  10000,
+                            "name":  "Formula: Lesser Mana Oil",
+                            "prof":  "Enchanting",
+                            "itemId":  20754
+                        },
+    "Runed Arcanite Rod":  {
+                               "buy":  22000,
+                               "name":  "Formula: Runed Arcanite Rod",
+                               "prof":  "Enchanting",
+                               "itemId":  16243
+                           },
+    "Enchant Bracer - Lesser Strength":  {
+                                             "buy":  2500,
+                                             "name":  "Formula: Enchant Bracer - Lesser Strength",
+                                             "prof":  "Enchanting",
+                                             "itemId":  11101
+                                         },
+    "Gem-studded Leather Belt":  {
+                                     "buy":  3000,
+                                     "name":  "Pattern: Gem-studded Leather Belt",
+                                     "prof":  "Leatherworking",
+                                     "itemId":  14635
+                                 },
+    "Superior Mana Potion":  {
+                                 "buy":  12000,
+                                 "name":  "Recipe: Superior Mana Potion",
+                                 "prof":  "Alchemy",
+                                 "itemId":  13477
+                             },
+    "Philosopher\u0027s Stone":  {
+                                     "buy":  8000,
+                                     "name":  "Recipe: Philosopher\u0027s Stone",
+                                     "prof":  "Alchemy",
+                                     "itemId":  9303
+                                 },
+    "Bold Dirk":  {
+                      "buy":  100000,
+                      "name":  "Plans: Bold Dirk",
+                      "prof":  "Blacksmithing",
+                      "itemId":  251468
+                  },
+    "Runecloth Cuffs":  {
+                            "buy":  100000,
+                            "name":  "Pattern: Runecloth Cuffs",
+                            "prof":  "Tailoring",
+                            "itemId":  254124
+                        },
+    "Thorium Tube":  {
+                         "buy":  16000,
+                         "name":  "Schematic: Thorium Tube",
+                         "prof":  "Engineering",
+                         "itemId":  16047
+                     },
+    "Heavy Scorpid Helm":  {
+                               "buy":  25000,
+                               "name":  "Pattern: Heavy Scorpid Helm",
+                               "prof":  "Leatherworking",
+                               "itemId":  15762
+                           },
+    "Venomspew Gloves":  {
+                             "buy":  75000,
+                             "name":  "Pattern: Venomspew Gloves",
+                             "prof":  "Tailoring",
+                             "itemId":  275580
+                         },
+    "Thorium Widget":  {
+                           "buy":  12000,
+                           "name":  "Schematic: Thorium Widget",
+                           "prof":  "Engineering",
+                           "itemId":  16042
+                       },
+    "Wisdom of the Timbermaw":  {
+                                    "buy":  22000,
+                                    "name":  "Pattern: Wisdom of the Timbermaw",
+                                    "prof":  "Tailoring",
+                                    "itemId":  19215
+                                },
+    "Runecloth Cloak":  {
+                            "buy":  12000,
+                            "name":  "Pattern: Runecloth Cloak",
+                            "prof":  "Tailoring",
+                            "itemId":  14472
+                        }
+}

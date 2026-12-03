@@ -1,0 +1,64 @@
+{
+  "_source": "Wowhead WoW Forever 1-300 profession leveling guides (read 2026-11-21). Steps: [fromSkill, toSkill, recipe, crafts, learnedFrom].",
+  "Tailoring": [
+    [1, 43, "Bolt of Linen Cloth", 54, "known"], [43, 45, "Brown Linen Vest", 2, "trainer"], [45, 70, "Linen Belt", 33, "trainer"],
+    [70, 75, "Reinforced Linen Cape", 7, "trainer"], [75, 81, "Bolt of Woolen Cloth", 12, "trainer"], [81, 100, "Woolen Cape", 27, "trainer"],
+    [100, 110, "Bolt of Silk Cloth", 10, "trainer"], [110, 125, "Double-stitched Woolen Shoulders", 19, "trainer"],
+    [125, 132, "Azure Silk Hood", 7, "trainer"], [132, 139, "Lesser Wizard's Robe", 8, "trainer"], [139, 140, "Formal White Shirt", 1, "trainer"],
+    [140, 149, "Bolt of Mageweave", 11, "trainer"], [149, 160, "Earthen Vest", 11, "trainer"], [160, 170, "Robe of Power", 10, "trainer"],
+    [170, 180, "Black Mageweave Vest", 10, "trainer"], [180, 190, "Orange Mageweave Shirt", 11, "trainer"],
+    [190, 205, "Black Mageweave Gloves", 17, "trainer"], [205, 214, "Bolt of Runecloth", 11, "trainer"], [214, 234, "Runecloth Belt", 21, "trainer"],
+    [234, 250, "Runecloth Cloak", 18, "vendor"], [250, 260, "Runecloth Boots", 12, "vendor"], [260, 280, "Runecloth Cuffs", 25, "vendor"],
+    [280, 285, "Wisdom of the Timbermaw", 8, "vendor"], [285, 292, "Venomspew Gloves", 7, "vendor"], [292, 299, "Venomspew Cord", 9, "vendor"],
+    [299, 300, "Venomspew Footpads", 4, "vendor"]
+  ],
+  "Leatherworking": [
+    [1, 30, "Light Leather", 32, "known"], [30, 45, "Light Armor Kit", 20, "known"], [45, 55, "Cured Light Hide", 10, "trainer"],
+    [55, 85, "Embossed Leather Gloves", 35, "trainer"], [85, 100, "Fine Leather Belt", 20, "trainer"], [100, 115, "Dark Leather Pants", 15, "trainer"],
+    [115, 118, "Gray Leather Boots", 7, "trainer"], [118, 125, "Dark Leather Belt", 7, "trainer"], [125, 135, "Cured Heavy Hide", 10, "trainer"],
+    [135, 143, "Dark Leather Belt", 18, "trainer"], [143, 145, "Cured Heavy Hide", 12, "trainer"], [145, 155, "Toughened Leather Gloves", 25, "trainer"],
+    [155, 160, "Barbaric Shoulders", 5, "trainer"], [160, 180, "Gem-studded Leather Belt", 20, "vendor"], [180, 185, "Barbaric Shoulders", 12, "trainer"],
+    [185, 190, "Gem-studded Leather Belt", 7, "vendor"], [190, 200, "Guardian Gloves", 20, "trainer"], [200, 210, "Thick Armor Kit", 20, "trainer"],
+    [210, 225, "Nightscape Pants", 15, "trainer"], [225, 230, "Cured Rugged Hide", 6, "trainer"], [230, 240, "Nightscape Pants", 20, "trainer"],
+    [240, 255, "Wicked Leather Gauntlets", 15, "vendor"], [255, 260, "Heavy Scorpid Bracers", 6, "vendor"],
+    [260, 270, "Wicked Leather Gauntlets", 20, "vendor"], [270, 300, "Heavy Scorpid Helm", 33, "vendor"]
+  ],
+  "Blacksmithing": [
+    [1, 30, "Rough Sharpening Stone", 32, "known"], [30, 65, "Rough Grinding Stone", 42, "trainer"], [65, 75, "Copper Chain Belt", 10, "trainer"],
+    [75, 80, "Silver Skeleton Key", 5, "trainer"], [80, 90, "Rough Bronze Leggings", 10, "trainer"], [90, 100, "Runed Copper Belt", 13, "trainer"],
+    [100, 105, "Heavy Sharpening Stone", 5, "trainer"], [105, 110, "Runed Copper Belt", 10, "trainer"], [110, 125, "Rough Bronze Leggings", 15, "trainer"],
+    [125, 129, "Iron Buckle", 6, "trainer"], [129, 140, "Bronze Warhammer", 11, "trainer"], [140, 147, "Patterned Bronze Bracers", 17, "trainer"],
+    [147, 155, "Green Iron Bracers", 8, "trainer"], [155, 165, "Green Iron Leggings", 12, "trainer"], [165, 183, "Green Iron Bracers", 31, "trainer"],
+    [183, 190, "Heavy Mithril Gauntlet", 7, "trainer"], [190, 200, "Golden Scale Bracers", 16, "trainer"], [200, 205, "Heavy Mithril Gauntlet", 5, "trainer"],
+    [205, 210, "Mithril Plate Pants", 5, "trainer"], [210, 215, "Heavy Mithril Gauntlet", 12, "trainer"], [215, 225, "Heavy Mithril Breastplate", 10, "trainer"],
+    [225, 235, "Dense Weightstone", 15, "trainer"], [235, 240, "Mithril Coif", 12, "trainer"], [240, 246, "Heavy Mithril Boots", 17, "trainer"],
+    [246, 250, "Big Black Mace", 12, "trainer"], [250, 257, "Arcanite Skeleton Key", 10, "trainer"], [257, 270, "Ebon Shiv", 20, "vendor"],
+    [270, 275, "Bold Dirk", 5, "vendor"], [275, 279, "Ornate Thorium Handaxe", 4, "vendor"], [279, 300, "Bold Dirk", 24, "vendor"]
+  ],
+  "Alchemy": [
+    [1, 12, "Elixir of Minor Force", 11, "known"], [12, 55, "Elixir of Minor Defense", 43, "known"], [55, 65, "Minor Mana Potion", 10, "trainer"],
+    [65, 90, "Elixir of Minor Fortitude", 26, "trainer"], [90, 120, "Elixir of Wisdom", 30, "trainer"], [120, 160, "Lesser Mana Potion", 43, "trainer"],
+    [160, 195, "Mana Potion", 38, "trainer"], [195, 205, "Elixir of Agility", 10, "trainer"], [205, 225, "Greater Mana Potion", 20, "trainer"],
+    [225, 226, "Philosopher's Stone", 1, "vendor"], [226, 240, "Greater Mana Potion", 20, "trainer"], [240, 260, "Draught of Detect Undead", 23, "trainer"],
+    [260, 270, "Superior Mana Potion", 10, "vendor"], [270, 300, "Major Discolored Healing Potion", 31, "trainer"]
+  ],
+  "Enchanting": [
+    [1, 2, "Runed Copper Rod", 1, "known"], [20, 79, "Lesser Magic Wand", 59, "trainer"], [79, 90, "Enchant Chest - Minor Absorption", 11, "trainer"],
+    [90, 100, "Enchant Bracer - Minor Stamina", 10, "trainer"], [100, 101, "Runed Silver Rod", 1, "trainer"], [101, 110, "Greater Magic Wand", 9, "trainer"],
+    [110, 135, "Enchant Cloak - Minor Agility", 25, "vendor"], [135, 155, "Enchant Bracer - Lesser Stamina", 20, "trainer"],
+    [155, 156, "Runed Golden Rod", 1, "trainer"], [156, 185, "Enchant Bracer - Lesser Strength", 36, "vendor"], [185, 200, "Enchant Bracer - Strength", 15, "trainer"],
+    [200, 201, "Runed Truesilver Rod", 1, "trainer"], [201, 220, "Enchant Bracer - Strength", 26, "trainer"], [220, 225, "Enchant Cloak - Greater Defense", 5, "trainer"],
+    [225, 230, "Enchant Gloves - Agility", 5, "trainer"], [230, 235, "Enchant Boots - Stamina", 5, "trainer"], [235, 250, "Enchant Chest - Superior Stamina", 16, "trainer"],
+    [250, 265, "Lesser Mana Oil", 15, "vendor"], [265, 294, "Enchant Shield - Greater Stamina", 30, "vendor"], [294, 295, "Runed Arcanite Rod", 1, "vendor"],
+    [295, 300, "Enchant Cloak - Superior Defense", 5, "vendor"]
+  ],
+  "Engineering": [
+    [1, 30, "Rough Blasting Powder", 32, "known"], [30, 50, "Handful of Copper Bolts", 20, "trainer"], [50, 51, "Arclight Spanner", 1, "trainer"],
+    [51, 75, "Rough Copper Bomb", 29, "trainer"], [75, 90, "Coarse Blasting Powder", 16, "trainer"], [90, 100, "Coarse Dynamite", 15, "trainer"],
+    [100, 105, "Silver Contact", 5, "trainer"], [105, 125, "Bronze Tube", 25, "trainer"], [125, 135, "Standard Scope", 10, "trainer"],
+    [135, 150, "Whirring Bronze Gizmo", 23, "trainer"], [150, 160, "Bronze Framework", 12, "trainer"], [160, 175, "Explosive Sheep", 15, "trainer"],
+    [175, 194, "Solid Blasting Powder", 51, "trainer"], [194, 195, "Gyromatic Micro-Adjustor", 1, "trainer"], [195, 200, "Mithril Tube", 5, "trainer"],
+    [200, 215, "Unstable Trigger", 18, "trainer"], [215, 238, "Mithril Casing", 33, "trainer"], [238, 250, "Hi-Explosive Bomb", 15, "trainer"],
+    [250, 260, "Dense Blasting Powder", 27, "trainer"], [260, 285, "Thorium Widget", 25, "vendor"], [285, 300, "Thorium Tube", 15, "vendor"]
+  ]
+}

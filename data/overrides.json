@@ -1,0 +1,11 @@
+{
+  "_note": "Player-confirmed facts that beat the classic baseline. Mob name -> item ID -> drop chance per kill (0-1). '_pools': fishing pool name -> respawnMin / warning, as observed on WoW Forever.",
+  "Toxic Horror": { "7080": 0.15, "_source": "user, set to 15% on 2026-12-01 (earlier said 7%)" },
+  "_pools": {
+    "Patch of Elemental Water": {
+      "respawnMin": 60,
+      "warning": "Forever: fish kept getting away at 357 skill (282 + lure), so these pools need more than Classic's 205. Exact requirement unknown.",
+      "_source": "user, Azshara, 2026-12-01"
+    }
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "_note": [
+    "Hand-written SOLO dungeon routes. tools/gen_farms.js prices each run from the vMaNGOS loot of the mobs listed",
+    "(kill = loot + coin + skinning; pickpocket = pocket loot + coin; chest = gameobject loot), x runs per hour (max 5 on Forever).",
+    "reported = [low, high] gold/hour players report on WoW Forever. When present it is the headline number; the model is shown beside it.",
+    "Shared Shmoney sessions replace both over time."
+  ],
+  "routes": [
+    {
+      "id": "brd-pickpocket", "name": "BRD: pickpocket lap", "dungeon": "Blackrock Depths", "map": 230, "minLevel": 58,
+      "classes": ["ROGUE"], "requires": ["Master of Deception 3/3 (2/3 gets you caught)", "Lockpicking 250 for Heavy Junkboxes (optional)"],
+      "runMinutes": 18, "reported": [45, 55],
+      "pickpocket": [
+        { "mob": "Anvilrage Guardsman", "count": 14 }, { "mob": "Anvilrage Warden", "count": 12 }, { "mob": "Anvilrage Footman", "count": 10 },
+        { "mob": "Anvilrage Overseer", "count": 4 }, { "mob": "Arena Spectator", "count": 12 }, { "mob": "Weapon Technician", "count": 6 },
+        { "mob": "Doomforge Craftsman", "count": 6 }, { "mob": "Grim Patron", "count": 6 }, { "mob": "Twilight Emissary", "count": 2 },
+        { "mob": "Plugger Spazzring", "count": 1 }
+      ],
+      "steps": [
+        "Stealth in. Pick every dwarf on the Dark Iron Highway. Skip dogs, golems and fire elementals (no pockets).",
+        "Ring of Law: stay on the middle floor, pick the spectators above and below. Don't touch the arena gate.",
+        "Drop to Loregrain's room, pick his group, leave him alone.",
+        "Pick Weapon Technicians and Doomforge Craftsmen on the way to the Grim Guzzler.",
+        "Sell greys to Plugger Spazzring, then pick him (Grim Guzzler Key).",
+        "Pick the Highway again on the way out, reset. Pockets refill in 8-10 min."
+      ],
+      "source": "conquestcapped.com pickpocket guide; warcraftmaps.com BRD route"
+    },
+    {
+      "id": "brd-loregrain", "name": "BRD: pickpocket + Loregrain (12 min)", "dungeon": "Blackrock Depths", "map": 230, "minLevel": 58,
+      "classes": ["ROGUE"], "requires": ["Master of Deception 3/3", "Gear for one boss (Sap + Garrote opener)"],
+      "runMinutes": 12, "reported": [50, 60],
+      "kill": [ { "mob": "Pyromancer Loregrain", "count": 1 } ],
+      "pickpocket": [
+        { "mob": "Anvilrage Guardsman", "count": 12 }, { "mob": "Anvilrage Warden", "count": 10 }, { "mob": "Arena Spectator", "count": 10 },
+        { "mob": "Weapon Technician", "count": 5 }, { "mob": "Grim Patron", "count": 5 }, { "mob": "Twilight Emissary", "count": 2 },
+        { "mob": "Plugger Spazzring", "count": 1 }
+      ],
+      "steps": [
+        "Pick the Highway and the Ring of Law (middle floor).",
+        "Loregrain: Sap both Emissaries, Garrote, Premeditation, Slice and Dice. Kick every cast, click his totem to break it.",
+        "Loot, Vanish to the side of the room.",
+        "Hallway skip, pick the golem rooms and the bar, sell to Plugger and pick his key.",
+        "Window drop to the Highway (gnomes and female characters fit), pick it, leave at ~12 min. 5 runs/h."
+      ],
+      "source": "conquestcapped.com pickpocket guide"
+    },
+    {
+      "id": "brd-two-boss", "name": "BRD: pickpocket + Loregrain + Plugger", "dungeon": "Blackrock Depths", "map": 230, "minLevel": 60,
+      "classes": ["ROGUE"], "requires": ["Master of Deception 3/3", "About 330-400 DPS"],
+      "runMinutes": 12.5, "reported": [55, 65],
+      "kill": [ { "mob": "Pyromancer Loregrain", "count": 1 }, { "mob": "Plugger Spazzring", "count": 1 }, { "mob": "Grim Patron", "count": 2 } ],
+      "pickpocket": [
+        { "mob": "Anvilrage Guardsman", "count": 12 }, { "mob": "Anvilrage Warden", "count": 10 }, { "mob": "Arena Spectator", "count": 10 },
+        { "mob": "Weapon Technician", "count": 5 }, { "mob": "Twilight Emissary", "count": 2 }
+      ],
+      "steps": [
+        "Highway, ring and Loregrain as in the 12-minute loop. If he gets 4 casts off, Vanish and skip him.",
+        "Cross the lava bridge, pick the Weapon Technicians, wait at the bar for Vanish.",
+        "Sell to Plugger BEFORE killing him. Sap two patrons, pull, Evasion, break line of sight, kill the patrons.",
+        "Garrote Plugger; when he casts, break line of sight around a corner.",
+        "Don't reset before ~9 minutes or you hit the 5/hour limit."
+      ],
+      "source": "conquestcapped.com pickpocket guide (Barman Shanker ~1 in 4, vendors ~4g)"
+    },
+    {
+      "id": "dmn-tribute", "name": "Dire Maul North: Hunter tribute run", "dungeon": "Dire Maul", "map": 429, "minLevel": 60,
+      "classes": ["HUNTER"], "requires": ["Crescent Key (Pusillin, DM East)", "Large Seaforium Charge or Truesilver Skeleton Key", "Thorium Widget + Frost Oil (Broken Trap)", "Invisibility Potion, Iron Grenades"],
+      "runMinutes": 13, "reported": [55, 90],
+      "kill": [ { "mob": "King Gordok", "count": 1 } ], "chest": [ { "object": "Gordok Tribute", "count": 1 } ],
+      "steps": [
+        "North wall to the ramp, sneak past sleeping Stomper Kreeg.",
+        "Loot Fengus's Chest when he walks off (Courtyard Key). Kill the Wandering Eye fast.",
+        "Freeze Guard Slip'kik in the repaired Broken Trap. Explosive Trap the bug packs.",
+        "Blow the inner door, Feign Death past Kromcrush (free).",
+        "From the ledge, pet-pull King Gordok, keep Cho'Rush alive, kill the King.",
+        "Talk to Mizzle for the Tribute chest. Every guard reset costs a chest item."
+      ],
+      "source": "conquestcapped.com hunter tribute guide"
+    },
+    {
+      "id": "maraudon-princess", "name": "Maraudon: Princess + inner bosses", "dungeon": "Maraudon", "map": 349, "minLevel": 60,
+      "classes": ["HUNTER", "WARLOCK", "PRIEST", "DRUID", "PALADIN", "MAGE", "SHAMAN"],
+      "requires": ["Scepter of Celebras (Legends of Maraudon chain)"],
+      "runMinutes": 10, "reported": [45, 55],
+      "kill": [ { "mob": "Princess Theradras", "count": 1 }, { "mob": "Rotgrip", "count": 1 }, { "mob": "Tinkerer Gizlock", "count": 1 }, { "mob": "Landslide", "count": 1 } ],
+      "steps": [
+        "Use the Scepter at the altar behind Kolk: it ports you to Earth Song Falls.",
+        "Hug the walls past the guardians and dinosaurs, cross the bridge to the Princess. Kill her.",
+        "Jump to the lake, pull Rotgrip without a hydra.",
+        "Up the ramp: Tinkerer Gizlock, then Landslide if you're under 10 minutes.",
+        "Grab herb/ore nodes, log out on dry ground, reset. Vendor all the blues."
+      ],
+      "source": "conquestcapped.com Maraudon guide (Shadow Priest/Warlock/Hunter ~45g/h, 50-55 with Landslide or gathering; Prot Paladin 20-45)"
+    },
+    {
+      "id": "dmn-mastiffs", "name": "Dire Maul North: Frost Mage hyenas + Mol'dar", "dungeon": "Dire Maul", "map": 429, "minLevel": 60,
+      "classes": ["MAGE"], "profession": "Skinning", "requires": ["Crescent Key (Pusillin, DM East)", "Skinning 295", "Frost AoE talents"],
+      "runMinutes": 12, "reported": [35, 50],
+      "kill": [ { "mob": "Gordok Mastiff", "count": 20 }, { "mob": "Guard Mol'dar", "count": 1 } ],
+      "steps": [
+        "Pull the Mastiff patrol through the other packs so they chain.",
+        "Corner them, rank 1 Blizzard to slow then max rank. Ice Block if they reach you.",
+        "Skin every hyena (without Skinning it isn't worth it).",
+        "Kite Guard Mol'dar 2-3 min; his blues vendor for 3-5g. Reset."
+      ],
+      "source": "conquestcapped.com mage AoE guide"
+    },
+    {
+      "id": "st-dragonkin", "name": "Sunken Temple: Frost Mage dragonkin", "dungeon": "Sunken Temple", "map": 109, "minLevel": 58,
+      "classes": ["MAGE"], "profession": "Skinning", "requires": ["Skinning 255", "Frost AoE talents"],
+      "runMinutes": 14, "reported": [35, 50],
+      "kill": [ { "mob": "Nightmare Whelp", "count": 15 }, { "mob": "Nightmare Scalebane", "count": 6 }, { "mob": "Nightmare Wyrmkin", "count": 3 }, { "mob": "Nightmare Wanderer", "count": 4 } ],
+      "steps": [
+        "Lower temple by the Shade of Eranikus. Tag the patrolling dragonkin, drag them to the Shade (his speech pulls them all).",
+        "Stack between the two pillars, alternate rank 1 and max Blizzard, Counterspell casters.",
+        "Skin everything, exit via the right stairs, reset."
+      ],
+      "warning": "Some versions reset on a ledge the dragonkin can't reach; players debate whether that's terrain abuse.",
+      "source": "conquestcapped.com and leprestore.com"
+    },
+    {
+      "id": "dme-bosses", "name": "Dire Maul East: boss run", "dungeon": "Dire Maul", "map": 429, "minLevel": 60,
+      "classes": ["WARLOCK", "HUNTER", "MAGE", "PALADIN", "DRUID"], "requires": ["Level 60 in decent gear"],
+      "runMinutes": 18,
+      "kill": [ { "mob": "Pusillin", "count": 1 }, { "mob": "Zevrim Thornhoof", "count": 1 }, { "mob": "Hydrospawn", "count": 1 }, { "mob": "Lethtendris", "count": 1 }, { "mob": "Alzzin the Wildshaper", "count": 1 } ],
+      "steps": [
+        "Chase Pusillin (Crescent Key).",
+        "Zevrim, Hydrospawn, Lethtendris, skipping trash where you can.",
+        "Alzzin the Wildshaper. Gather the herbs inside if you can. Reset."
+      ],
+      "reportedText": "One guide claims 95-145g/h for the Warlock jump run, far above every other source.",
+      "source": "classic guides; warcraftmaps.com class farm list"
+    },
+    {
+      "id": "kroldok-warrior", "name": "Krol'dok Stronghold: Warrior full clear", "dungeon": "Krol'dok Stronghold", "map": null, "minLevel": 60,
+      "classes": ["WARRIOR"], "requires": ["Fury or Protection, level 60"],
+      "runMinutes": 60, "reported": [45, 55], "kill": [],
+      "steps": [
+        "Forever dungeon in the Riverglades (cave west of the fortress gates, 37.5, 37.5).",
+        "Full clear including the bosses; Krol'dok Warplate BoE pieces are the jackpot."
+      ],
+      "source": "conquestcapped.com solo dungeon table"
+    },
+    {
+      "id": "kroldok-ogres", "name": "Krol'dok Stronghold: Frost Mage ogre pull", "dungeon": "Krol'dok Stronghold", "map": null, "minLevel": 60,
+      "classes": ["MAGE"], "requires": ["Deep Frost with Improved Blizzard", "Major Mana Potions"],
+      "runMinutes": 15, "reported": [90, 110], "kill": [],
+      "steps": [
+        "Kill the root patrols first, drink.",
+        "Gather ogres with Ice Barrier up, rank 1 Blizzard to stack, then max rank."
+      ],
+      "warning": "The big version uses a ledge the ogres can't reach: reported as a bug, and Blizzard suspended Blackmaw Hold abusers. Unverified claims.",
+      "source": "WoW Forever community posts, conquestcapped.com"
+    }
+  ]
+}

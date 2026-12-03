@@ -1,0 +1,396 @@
+-- Shmoney 1.0 acceptance tests: pricing priority, loot/coin parsing, kill counting, gathering,
+-- session lifecycle, targeting macro, export codes and farm data integrity.
+-- Run: node tests/run.js
+local ROOT, TOC = ...
+local W = dofile(ROOT .. "/tests/stubs.lua")
+local ns = W.LoadAddon(ROOT, TOC, { ["UI.lua"] = true, ["HUD.lua"] = true })
+ns.UI = { Refresh = function() end, Toggle = function() end, ShowExport = function() end }
+ns.HUD = { Refresh = function() end, Show = function() end }
+local check = W.check
+
+-- price stubs: item 1 = trade good, 2 = gear, 3 = soulbound, 4 = no market price
+local TSM, AUC, SOLD = {}, {}, {}
+local INFO = { [1] = { 50, 7, "" }, [2] = { 300, 4, "INVTYPE_CHEST" }, [3] = { 80, 15, "", 1 }, [4] = { 25, 7, "" } }
+ns.Prices.env.tsm = function(source, id) if source == "DBRegionSoldPerDay" then return SOLD[id] end return TSM[id] end
+ns.Prices.env.auctionator = function(id) return AUC[id] end
+ns.Prices.env.itemInfo = function(id) local i = INFO[id]; if i then return i[1], i[2], i[3], i[4], i[5] end end
+local function reprice() ns.Prices.InvalidateCache() end
+
+print("Formatting")
+check("FormatMoney", ns.FormatMoney(12345) == "1g 23s 45c", ns.FormatMoney(12345))
+check("FormatDuration", ns.FormatDuration(3725) == "1:02:05", ns.FormatDuration(3725))
+check("ShortMoney", ns.ShortMoney(123456) == "12g" and ns.ShortMoney(23456) == "2.3g" and ns.ShortMoney(950) == "9s", ns.ShortMoney(123456))
+
+print("Pricing: TSM first, then Auctionator, then vendor")
+TSM[1], AUC[1] = 1000, 2000; reprice()
+local v, src = ns.Prices.Value(1)
+check("auto uses TSM sale price, minus 5% AH cut", v == 950 and src == "TSM", v .. " " .. tostring(src))
+TSM[1] = nil; reprice(); v, src = ns.Prices.Value(1)
+check("falls back to Auctionator", v == 1900 and src == "Auctionator", v)
+AUC[1] = nil; reprice(); v, src = ns.Prices.Value(1)
+check("falls back to vendor", v == 50 and src == "vendor", v)
+AUC[1] = 40; reprice(); v = ns.Prices.Value(1)
+check("never below the vendor price", v == 50, v)
+TSM[2] = 99999; reprice(); v = ns.Prices.Value(2)
+check("gear valued at vendor by default", v == 300, v)
+ns.db.settings.gearAtVendor = false; reprice(); v = ns.Prices.Value(2)
+check("gear at market when chosen", v == 94999, v)
+ns.db.settings.gearAtVendor = true
+print("Pricing: slow sellers")
+TSM[4] = 500000; SOLD[4] = 2; reprice(); v, src = ns.Prices.Value(4)
+check("sells twice a day: full price", v == 475000 and src == "TSM", v .. " " .. tostring(src))
+SOLD[4] = 0.1; reprice(); v, src = ns.Prices.Value(4)
+check("one sale every 10 days: about half (normal patience)", math.abs(v - 475000 / (1 + 0.12 * 9)) < 2 and src:find("slow seller ~10d") ~= nil, v .. " " .. tostring(src))
+ns.db.settings.sellPatience = "quick"; reprice()
+check("quick patience discounts harder", ns.Prices.Value(4) < v, ns.Prices.Value(4))
+ns.db.settings.sellPatience = "normal"
+SOLD[4] = 0.001; reprice()
+check("never below vendor even if it never sells", ns.Prices.Value(4) >= 25, ns.Prices.Value(4))
+SOLD[4] = nil; ns.ITEM_SOLD = { [4] = 0.2 }; reprice(); v = ns.Prices.Value(4)
+check("without TSM sales data, uses the generated sold/day snapshot", math.abs(v - 475000 / (1 + 0.12 * 4)) < 2, v)
+ns.ITEM_SOLD = nil; TSM[4] = nil; reprice()
+ns.db.settings.gearAtVendor = true
+TSM[3] = 5000; reprice(); v = ns.Prices.Value(3)
+check("soulbound items at vendor", v == 80, v)
+ns.db.settings.priceSource = "auctionator"; TSM[1], AUC[1] = 1000, 2000; reprice(); v = ns.Prices.Value(1)
+check("auctionator mode ignores TSM", v == 1900, v)
+ns.db.settings.priceSource = "tsm"; TSM[1] = nil; reprice(); v = ns.Prices.Value(1)
+check("tsm mode does not fall back to Auctionator", v == 50, v)
+ns.db.settings.priceSource = "vendor"; TSM[1] = 1000; reprice(); v = ns.Prices.Value(1)
+check("vendor mode", v == 50, v)
+ns.db.settings.priceSource = "auto"; reprice()
+TSM[1], AUC[1] = 50000, 2000; reprice(); v, src = ns.Prices.Value(1)
+check("auto takes the lower of TSM and Auctionator (inflated TSM average)", v == 1900 and src == "Auctionator", v .. " " .. tostring(src))
+INFO[5] = { 1205, 15, "", nil, 0 }; TSM[5] = 463310; reprice(); v, src = ns.Prices.Value(5)
+check("grey items at vendor even with a huge TSM price (RMT)", v == 1205 and src == "vendor", v)
+ns.FARM_JUNK = ns.FARM_JUNK or {}; ns.FARM_JUNK[6] = true; INFO[6] = { 30, 15, "" }; TSM[6] = 99999; reprice()
+check("grey items from the farm list at vendor before the client caches them", ns.Prices.Value(6) == 30, ns.Prices.Value(6))
+TSM[1], AUC[1] = 1000, 2000; reprice()
+check("values are integers", math.floor(ns.Prices.Value(1)) == ns.Prices.Value(1))
+
+print("Loot and coin parsing")
+local link = "|cffffffff|Hitem:7080::::::::60:::::|h[Essence of Water]|h|r"
+local id, n = ns.Session.ParseLoot("You receive loot: " .. link .. ".")
+check("single loot", id == 7080 and n == 1, tostring(id) .. " " .. tostring(n))
+id, n = ns.Session.ParseLoot("You receive loot: " .. link .. "x3.")
+check("stacked loot", id == 7080 and n == 3, tostring(id) .. " " .. tostring(n))
+check("other players' loot ignored", ns.Session.ParseLoot("Bob receives loot: " .. link .. ".") == nil)
+check("pushed items (vendor buys, quest rewards) ignored", ns.Session.ParseLoot("You receive item: " .. link .. ".") == nil)
+check("coin", ns.Session.ParseMoney("You loot 1 Gold, 2 Silver, 3 Copper") == 10203)
+check("coin share", ns.Session.ParseMoney("Your share of the loot is 5 Silver, 1 Copper.") == 501)
+check("pattern escapes magic characters", ns.Session.PatternFromFormat("a.b%s(c)") == "^a%.b(.+)%(c%)$", ns.Session.PatternFromFormat("a.b%s(c)"))
+
+print("Session: kills, loot, time")
+local farm = ns.FindFarm(ns.Farms()[1].id)
+ns.Session.Start(farm)
+local rec = ns.Session.current
+check("session starts with spec", rec and rec.class == "MAGE" and rec.spec == "Frost" and rec.points == "11/0/40", rec and rec.points)
+local function targetDies(guid, name, extra)
+    W.target = { guid = guid, name = name, dead = false }
+    for k, v in pairs(extra or {}) do W.target[k] = v end
+    ns.Session.CheckTarget() -- alive: nothing
+    W.target.dead = true
+    ns.Session.CheckTarget(); ns.Session.CheckTarget()
+end
+targetDies("Creature-0-1-1-1-7086-01", "Toxic Horror")
+check("your dead target is a kill", rec.kills == 1 and rec.mobs["Toxic Horror"] == 1, rec.kills)
+ns.Session.CheckTarget()
+check("same mob not counted twice", rec.kills == 1, rec.kills)
+targetDies("Creature-0-1-1-1-7086-04", "Toxic Horror", { tapDenied = true })
+check("other players' kills not counted", rec.kills == 1, rec.kills)
+targetDies("Player-1-0009", "SomeGnome", { player = true })
+check("dead players not counted", rec.kills == 1, rec.kills)
+W.target = nil
+W.lootSources = { "Creature-0-1-1-1-7086-01", "Creature-0-1-1-1-7086-02", "Creature-0-1-1-1-7086-02" }
+W.Fire("LOOT_OPENED")
+check("looting an AoE pile counts each new corpse once", rec.kills == 2, rec.kills)
+W.lootSources = nil
+check("kills recorded per subzone", rec.zones["Irontree Woods"] == 2)
+check("clock waits for the first kill", rec.waiting == false and rec.active == 0)
+W.Fire("CHAT_MSG_LOOT", "You receive loot: " .. link .. "x2.")
+W.Fire("CHAT_MSG_MONEY", "You loot 3 Silver")
+check("loot and coin added", rec.items[7080] == 2 and rec.coin == 300, tostring(rec.items[7080]) .. " " .. rec.coin)
+W.Tick(30)
+check("active time counts", rec.active == 30, rec.active)
+ns.Session.TogglePause(); W.Tick(10)
+W.Fire("CHAT_MSG_MONEY", "You loot 3 Silver")
+check("paused: no time, no loot", rec.active == 30 and rec.coin == 300, rec.active .. " " .. rec.coin)
+ns.Session.TogglePause(); W.afk = true; W.Tick(10); W.afk = false
+check("AFK time excluded", rec.active == 30, rec.active)
+W.Tick(3570)
+check("per-hour math", math.abs(ns.Session.PerHour(rec.kills, rec) - 2) < 1e-9, ns.Session.PerHour(rec.kills, rec))
+TSM[7080] = 50000; INFO[7080] = { 400, 7, "" }; reprice()
+check("live value = coin + items at your prices", ns.Session.Value(rec) == 300 + 2 * 47500, ns.Session.Value(rec))
+ns.Session.Stop()
+local saved = ns.db.sessions[#ns.db.sessions]
+check("stop saves the session with a frozen value and code", saved and saved.value == 95300 and saved.code and saved.code:sub(1, 5) == "SHM1:", saved and saved.value)
+check("no running session after stop", ns.Session.current == nil and ns.charDB.active == nil)
+ns.Session.Start(farm); W.Tick(20); ns.Session.Stop()
+check("sessions under a minute are not saved", #ns.db.sessions == 1, #ns.db.sessions)
+
+print("Gathering, fishing, dungeon runs")
+local herb = nil
+for _, f in ipairs(ns.Farms()) do if f.type == "herb" then herb = f; break end end
+ns.Session.Start(herb); rec = ns.Session.current
+ns.Session.OnSpellSucceeded("Herb Gathering")
+W.Fire("LOOT_OPENED")
+W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:13463::::|h[Dreamfoil]|h|rx3.")
+check("herb node counted and loot tagged as herb", rec.gathers.herb == 1 and rec.itemsBy.herb[13463] == 3 and ns.Session.Units(rec) == 1)
+W.gametime = W.gametime + 30
+W.Fire("LOOT_OPENED")
+W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:2589::::|h[Linen Cloth]|h|r.")
+check("later corpse loot tagged as mob", rec.itemsBy.mob[2589] == 1)
+ns.Session.OnSpellSucceeded("Fishing"); W.Fire("LOOT_OPENED")
+check("a fishing catch is counted when the loot window opens", rec.gathers.fish == 1)
+ns.Session.Stop(true)
+check("discard saves nothing", #ns.db.sessions == 1)
+local dg; for _, f in ipairs(ns.Farms()) do if f.type == "dungeon" then dg = f; break end end
+W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA")
+ns.Session.Start(dg); rec = ns.Session.current
+W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+W.inInstance = false; W.Fire("PLAYER_ENTERING_WORLD")
+W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+check("dungeon runs counted on each entry", rec.runs == 2, rec.runs)
+ns.Session.Stop(true)
+
+print("Waiting state and reset")
+ns.Session.Start(farm); rec = ns.Session.current
+W.Tick(15)
+check("no time before the first kill or loot", rec.waiting and rec.active == 0, rec.active)
+W.Fire("CHAT_MSG_MONEY", "You loot 1 Silver"); W.Tick(15)
+check("time starts with the first coin", not rec.waiting and rec.active == 15, rec.active)
+ns.Session.Reset()
+check("reset starts the same farm over, waiting", ns.Session.current ~= rec and ns.Session.current.farm == farm.id and ns.Session.current.waiting and ns.Session.current.coin == 0)
+ns.Session.Stop(true)
+ns.Session.Start(nil)
+check("quick start with no farm", ns.Session.current.farm == "custom" and ns.Session.current.waiting)
+ns.Session.Stop(true)
+
+print("Price breakdown")
+local bd = ns.Prices.Breakdown({ [1] = 2, [4] = 3 })
+check("breakdown splits AH and vendor values, vendor floor", bd.ah == 1900 and bd.vendor == 75 and bd.floor == 175 and bd.items == 5,
+    bd.ah .. " " .. bd.vendor .. " " .. bd.floor .. " " .. bd.items)
+
+print("Solo dungeon routes")
+local rogue, mara
+for _, f in ipairs(ns.Farms()) do
+    if f.id == "dungeon:brd-pickpocket" then rogue = f elseif f.id == "dungeon:maraudon-princess" then mara = f end
+end
+check("routes have steps and classes", rogue and #rogue.steps >= 3 and rogue.classes[1] == "ROGUE" and mara and #mara.steps >= 3)
+check("rogue-only route hidden for a mage", not ns.FitsPlayer(rogue))
+check("Maraudon route fits a level 60 mage", ns.FitsPlayer(mara))
+check("routes are priced per hour, max 5 runs", (mara.perHour or 9) <= 5 and ns.FarmPrediction(mara) > 0)
+check("full clears only for low-level dungeons", (function() for _, f in ipairs(ns.Farms()) do if f.lowLevel and (f.lvlMax or 99) > 50 then return false end end return true end)())
+check("reported range is the headline for researched routes", rogue.reportedGPH and ns.FarmPrediction(rogue) == 500000 and ns.FarmPrediction(rogue, "model") > 0,
+    tostring(ns.FarmPrediction(rogue)))
+local wreck; for _, f in ipairs(ns.Farms()) do if f.name:find("Wreckage") then wreck = f; break end end
+check("Floating Wreckage pools valued by trunk contents", wreck and ns.FarmPrediction(wreck) > 50000, wreck and ns.FarmPrediction(wreck))
+check("contents value used for boxes in predictions", ns.PredictValue(21228) > 1000, ns.PredictValue(21228))
+local pool; for _, f in ipairs(ns.Farms()) do if f.id:find("elemental%-water") then pool = f end end
+check("Azshara Elemental Water pools listed with spots", pool and pool.spots and #pool.spots == 7)
+
+print("Legacy perks, layers, requirements")
+local LG = ns.Legacy
+check("no perks by default", LG.Rank("luremaster") == 0 and LG.Layers() == 1)
+local base = ns.FarmPrediction(pool)
+SlashCmdList.SHMONEY("legacy luremaster 2")
+check("/shmoney legacy sets a rank", LG.Rank("luremaster") == 2)
+local withLure = ns.FarmPrediction(pool)
+check("Luremaster 2 = +50% catches on fishing farms", math.abs(withLure / base - 1.5) < 0.01, withLure / base)
+SlashCmdList.SHMONEY("legacy luremaster 9")
+check("ranks capped at the perk max", LG.Rank("luremaster") == 2)
+SlashCmdList.SHMONEY("legacy luremaster 0")
+ns.db.settings.layers = 3
+check("layer hopping is not counted in predictions", ns.FarmPrediction(pool) == base, ns.FarmPrediction(pool))
+check("spawn-limited farms are tagged, no layer math", pool.layers ~= nil and not (ns.Legacy.ModifierNote(pool) or ""):find("layer"))
+ns.db.settings.layers = 1
+local herbF, scarceID
+for _, f in ipairs(ns.Farms()) do
+    if f.type == "ore" and not herbF then
+        for _, it in ipairs(f.items) do if ns.FARM_SCARCE[it[1]] and it[3] ~= 1 then herbF, scarceID = f, it end end
+    end
+end
+check("an ore route carries a scarce material (gems)", herbF ~= nil)
+if herbF then
+    local before = ns.FarmPrediction(herbF)
+    LG.SetRank("bountifulHarvest", 5)
+    local gain = ns.FarmPrediction(herbF) - before
+    local expect = math.floor(ns.Prices.Value(scarceID[1]) * scarceID[2] * 1.0)
+    check("Bountiful Harvest 5 doubles scarce materials", gain >= expect - 2, gain .. " vs at least " .. expect)
+    LG.SetRank("bountifulHarvest", 0)
+end
+check("catch chance: below zone skill = 0", LG.CatchChance(pool, 200) == 0)
+check("catch chance: 255 in a 205 zone = 55%", math.abs(LG.CatchChance(pool, 255) - 0.55) < 0.001)
+check("catch chance: 300 in a 205 zone = 100%", LG.CatchChance(pool, 300) == 1)
+local req = table.concat(LG.RequirementLines(pool), " | ")
+check("pool requirements name the fishing skill", req:find("Fishing 205") ~= nil and req:find("300") ~= nil, req)
+check("route requirements listed", table.concat(LG.RequirementLines(mara), " "):find("Scepter of Celebras") ~= nil)
+check("sessions record legacy ranks", (function() ns.Session.Start(farm); local r = ns.Session.current; ns.Session.Stop(true); return r.legacy ~= nil end)())
+
+print("Crafting")
+local crafts = ns.Crafts.List()
+check("recipes loaded", #crafts > 1000, #crafts)
+local vialID = 3371 -- Crystal Vial, vendor-sold
+check("vendor reagent cost", ns.Crafts.MatCost(vialID) == ns.CRAFT_VENDOR[vialID])
+ns.Legacy.SetRank("bartering", 2)
+check("Bartering 2 = -10% on vendor reagents", ns.Crafts.MatCost(vialID) == math.floor(ns.CRAFT_VENDOR[vialID] * 0.9 + 0.5), ns.Crafts.MatCost(vialID))
+ns.Legacy.SetRank("bartering", 0)
+TSM[2447] = 100; TSM[2449] = 200; TSM[3382] = 5000; INFO[3382] = { 20, 0, "" }; reprice()
+local c1; for _, c in ipairs(crafts) do if c.i == 3382 then c1 = c end end
+local e = ns.Crafts.Evaluate(c1)
+check("craft cost = reagents (AH or vendor)", e.cost == 100 + 2 * 200 + 4, e.cost)
+check("craft profit uses AH after cut", e.ah == 4750 and e.profit == 4750 - e.cost, tostring(e.ah) .. " " .. tostring(e.profit))
+TSM[3382] = nil; reprice(); e = ns.Crafts.Evaluate(c1)
+check("vendor flip math", e.vendor == 20 and e.vendorProfit == 20 - e.cost)
+TSM[2447], TSM[2449] = nil, nil; reprice()
+
+print("Blocked-action reporting")
+ns.Breadcrumb("clicked Target macro")
+W.Fire("ADDON_ACTION_FORBIDDEN", "Shmoney", "PickupMacro()")
+check("blocked call names what you did just before", W.printed[#W.printed]:find("Target macro") ~= nil and ns.db.blocked[1].after == "clicked Target macro")
+SlashCmdList.SHMONEY("debug")
+check("/shmoney debug lists it", (function() for _, l in ipairs(W.printed) do if l:find("1%).*PickupMacro") then return true end end end)())
+
+print("Restore after reload")
+ns.Session.Start(farm); W.Tick(5)
+local active = ns.charDB.active
+ns.Session.current = nil
+ns.Session.Restore()
+check("unfinished session restored, paused", ns.Session.current == active and active.paused == true)
+ns.Session.Stop(true)
+
+print("Targeting macro")
+local body, count = ns.Macros.Body({ "Black Slayer", "Scorpok Stinger" })
+check("macro text", body == "/cleartarget [dead][help]\n/targetexact [noexists] Black Slayer\n/targetexact [noexists] Scorpok Stinger" and count == 2, body)
+local many = {}; for i = 1, 30 do many[i] = "Very Long Mob Name Number " .. i end
+body, count = ns.Macros.Body(many)
+check("macro stays within 255 characters", #body <= 255 and count > 3, #body)
+local mobFarm; for _, f in ipairs(ns.Farms()) do if f.type == "mob" then mobFarm = f; break end end
+W.combat = true
+check("no macro edits in combat", ns.Macros.Create(mobFarm) == false)
+W.combat = false
+check("macro created and put on cursor", ns.Macros.Create(mobFarm) == true and W.macros["SHM Target"] and W.pickedUp)
+check("herb farms get no macro", ns.Macros.Create(herb) == false)
+
+print("Export codes")
+check("base64 round trip", ns.Export.Unbase64(ns.Export.Base64("hello, world!")) == "hello, world!")
+for _, s in ipairs({ "", "a", "ab", "abc", "abcd", "\0\255\128" }) do
+    check("base64 " .. #s .. " bytes", ns.Export.Unbase64(ns.Export.Base64(s)) == s)
+end
+local code = saved.code
+local json = ns.Export.Unbase64(code:sub(6))
+check("code is JSON with farm, spec and counts", json:find('"farm":"' .. farm.id .. '"', 1, true) and json:find('"spec":"Frost"', 1, true)
+    and json:find('"kills":2', 1, true) and json:find('"7080":2', 1, true), json:sub(1, 120))
+check("code contains no character name or realm", not json:find("Player%-") and not json:find("realm"))
+local codes = ns.Export.Collect(false)
+check("export collects unexported sessions once", #codes == 1 and #ns.Export.Collect(false) == 0 and #ns.Export.Collect(true) == 1)
+
+print("Farm data")
+local ids, okShape, okType = {}, true, true
+local VALID = { mob = 1, herb = 1, ore = 1, fish = 1, dungeon = 1 }
+for _, f in ipairs(ns.Farms()) do
+    if ids[f.id] then okShape = false; print("    duplicate id " .. f.id) end
+    ids[f.id] = true
+    if not VALID[f.type] then okType = false end
+    for _, it in ipairs(f.items or {}) do
+        if type(it[1]) ~= "number" or type(it[2]) ~= "number" then okShape = false end
+    end
+    local p = ns.FarmPrediction(f)
+    if type(p) ~= "number" or p < 0 or p ~= math.floor(p) then okShape = false; print("    bad prediction " .. f.id) end
+end
+check("farm ids unique, items well-formed, predictions are integer copper", okShape)
+check("farm types valid", okType)
+local counts = {}
+for _, f in ipairs(ns.Farms()) do counts[f.type] = (counts[f.type] or 0) + 1 end
+check("all five farm types present", counts.mob and counts.herb and counts.ore and counts.fish and counts.dungeon)
+
+print("Slash commands")
+SlashCmdList.SHMONEY("price tsm"); check("/shmoney price", ns.db.settings.priceSource == "tsm")
+SlashCmdList.SHMONEY("price auto")
+SlashCmdList.SHMONEY("gear market"); check("/shmoney gear", ns.db.settings.gearAtVendor == false)
+SlashCmdList.SHMONEY("gear vendor")
+SlashCmdList.SHMONEY("start " .. farm.id); check("/shmoney start <id>", ns.Session.current and ns.Session.current.farm == farm.id)
+SlashCmdList.SHMONEY("discard")
+SlashCmdList.SHMONEY("status"); check("/shmoney status prints", W.printed[#W.printed]:find("Sessions saved") ~= nil)
+local nBlocked = #(ns.db.blocked or {})
+W.Fire("ADDON_ACTION_FORBIDDEN", "OtherAddon", "TargetUnit()")
+check("other addons' blocked actions ignored", #(ns.db.blocked or {}) == nBlocked)
+W.Fire("ADDON_ACTION_FORBIDDEN", "Shmoney", "PickupMacro()")
+check("our blocked action is named in chat", W.printed[#W.printed]:find("PickupMacro") ~= nil and ns.db.lastBlocked.func == "PickupMacro()")
+nBlocked = #ns.db.blocked
+ns.OnBlockedPopup("ADDON_ACTION_FORBIDDEN", "Shmoney")
+check("popup right after the event isn't double-counted", #ns.db.blocked == nBlocked)
+W.Tick(5)
+ns.OnBlockedPopup("ADDON_ACTION_FORBIDDEN", "Shmoney")
+check("popup without the event is still recorded", #ns.db.blocked == nBlocked + 1 and W.printed[#W.printed]:find("popup") ~= nil)
+ns.OnBlockedPopup("ADDON_ACTION_FORBIDDEN", "OtherAddon")
+check("other addons' popups ignored", #ns.db.blocked == nBlocked + 1)
+SlashCmdList.SHMONEY("debug"); check("/shmoney debug shows taint logging state", (W.printed[#W.printed] .. W.printed[#W.printed - 1]):find("taint logging is") ~= nil)
+
+print("Loot feed")
+ns.Session.Start(nil)
+local frec = ns.Session.current
+local function lootMsg(id, n) W.Fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:" .. id .. "::::|h[x]|h|r" .. (n and n > 1 and ("x" .. n) or "") .. ".") end
+W.target = { guid = "Creature-0-1-1-1-6556-11", name = "Toxic Horror", dead = true }
+W.lootSources = { "Creature-0-1-1-1-6556-11", "Creature-0-1-1-1-6556-11" }
+W.Fire("LOOT_OPENED"); W.Fire("CHAT_MSG_MONEY", "You loot 12 Silver"); lootMsg(7080); W.Fire("LOOT_CLOSED")
+local fd = ns.Session.Feed(frec, 5)
+check("feed: a corpse is one line named after the mob, with coin and items", #fd == 1 and fd[1].src == "Toxic Horror" and fd[1].coin == 1200 and fd[1].items[7080] == 1, fd[1] and fd[1].src)
+W.gametime = W.gametime + 5
+ns.Session.OnSpellSucceeded("Fishing")
+W.target = nil; W.lootSources = { "GameObject-0-1-1-1-180751-1" }
+W.Fire("LOOT_OPENED"); lootMsg(21228); W.Fire("LOOT_CLOSED")
+fd = ns.Session.Feed(frec, 5)
+check("feed: newest first, a catch is labelled Fishing", #fd == 2 and fd[1].src == "Fishing" and fd[1].items[21228] == 1 and fd[2].src == "Toxic Horror", fd[1] and fd[1].src)
+W.gametime = W.gametime + 5
+W.bags = { [21228] = 1 }
+W.lootSources = { "Item-0-1-1-1-0000000000AB", "Item-0-1-1-1-0000000000AB" }
+W.Fire("LOOT_OPENED"); W.Fire("CHAT_MSG_MONEY", "You loot 1 Gold"); lootMsg(7910); lootMsg(12364)
+W.bags = { [21228] = 0 }
+W.Fire("LOOT_CLOSED")
+fd = ns.Session.Feed(frec, 5)
+check("feed: an opened trunk is named after the trunk", fd[1].kind == "box" and fd[1].coin == 10000 and fd[1].items[7910] == 1, fd[1].src)
+check("opened trunk isn't counted twice (contents replace it)", frec.items[21228] == nil and frec.items[7910] == 1, tostring(frec.items[21228]))
+W.lootSources = nil
+ns.Session.Stop(true)
+
+print("Bags")
+ns.Session.Start(nil)
+W.bagFree = { [0] = { 5, 0 }, [1] = { 10, 8 } } -- 5 general, 10 in a herb bag
+local before = #W.printed
+W.Fire("BAG_UPDATE_DELAYED")
+check("profession bags don't count as free space", ns.Session.bagsFree == 5)
+check("no warning with room", #W.printed == before)
+W.bagFree = { [0] = { 1, 0 } }; W.Fire("BAG_UPDATE_DELAYED")
+check("warns once when bags are almost full", #W.printed == before + 1 and W.printed[#W.printed]:find("almost full") ~= nil, W.printed[#W.printed])
+W.Fire("BAG_UPDATE_DELAYED")
+check("doesn't repeat the warning", #W.printed == before + 1)
+W.bagFree = nil
+ns.Session.Stop(true)
+
+print("Zone calibration")
+local ids, idx = {}, {}
+local row = ns.Calibrate.Row(function(u) if u < 0.5 then return 1411 elseif u < 0.75 then return 1414 end return 1413 end, 0.5, 8, ids, idx, 1414)
+check("grid row: zone letters, '.' for no zone/the continent itself", row == "AAAA..BB" and ids[1] == 1411 and ids[2] == 1413, row)
+
+print("Auto-start and idle")
+ns.Session.Stop(true)
+W.Fire("CHAT_MSG_MONEY", "You loot 5 Silver")
+local ar = ns.Session.current
+check("first coin with nothing running starts a session", ar ~= nil and ar.auto and ar.coin == 500 and not ar.waiting, ar and ar.farmName)
+W.Tick(10)
+check("its clock runs right away", ar.active == 10, ar.active)
+W.Tick(400)
+check("no loot for a while: the clock keeps running", ar.active == 410, ar.active)
+W.afk = true; W.Tick(30); W.afk = false
+check("AFK: the clock stops at once", ar.active == 410, ar.active)
+ns.Session.Stop(true)
+ns.Session.OnSpellSucceeded("Fishing"); W.lootSources = { "GameObject-0-1-1-1-1-1" }; W.Fire("LOOT_OPENED")
+check("a catch auto-starts a fishing session", ns.Session.current and ns.Session.current.farmType == "fish" and ns.Session.current.gathers.fish == 1)
+ns.Session.Stop(true); W.lootSources = nil
+SlashCmdList.SHMONEY("autostart off")
+W.Fire("CHAT_MSG_MONEY", "You loot 5 Silver")
+check("autostart off: nothing starts", ns.Session.current == nil)
+SlashCmdList.SHMONEY("autostart on")
+
+W.done()

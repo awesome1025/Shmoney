@@ -1,0 +1,17 @@
+# credentials - never commit
+secret/
+*.ini
+
+# local / generated
+tools/.cache/
+tools/import.log
+tests/node_modules/
+backups/
+reports/
+dist/
+
+# data: only the hand-kept files are tracked. The vMaNGOS dump (tools/fetch_vmangos.js) and the
+# wago.tools CSVs (tools/fetch_maps.js) are downloaded; sessions/measured come from your own codes.
+data/*
+!data/overrides.json
+!data/zonegrid.json

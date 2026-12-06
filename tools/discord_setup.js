@@ -83,7 +83,7 @@ const DOWNLOAD = [
     return c;
   }
   const INFO = await ensure("INFO", 4, null, { position: 0 });
-  const SHM = await ensure("SHMONEY", 4, null, { position: 1 });
+  const SHM = await ensure("SHMONEY ADDON", 4, null, { position: 1 });
   const FARM = await ensure("GOLD MAKING", 4, null, { position: 2 });
 
   const rules = await ensure("rules", 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Read this first." });
@@ -102,7 +102,7 @@ const DOWNLOAD = [
   const community = DRY || guild.features.includes("COMMUNITY") || true;
 
   await ensure("announcements", community ? 5 : 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Shmoney releases and news." });
-  const download = await ensure("download", 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Where to get Shmoney and how to install it." });
+  const download = await ensure("addon-download", 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Where to get Shmoney and how to install it." });
 
   await ensure("shmoney-help", 0, SHM.id, { topic: "Bugs, questions and ideas for Shmoney. For bugs, include /shmoney debug output and a screenshot." });
   await ensure("export-codes", 0, SHM.id, { topic: "Paste /shmoney export here. No names are in the codes." });

@@ -103,7 +103,35 @@ f:SetScript("OnEvent", function(self, event, a1, a2)
     end
 end)
 
+-- Errors in Shmoney's own code. WoW hides addon errors by default, so a bug that fires every second
+-- (say, in the tracker refresh) would otherwise freeze things silently. ns.Safe runs fn; on error it
+-- keeps the last 10 (deduplicated) for /shmoney debug and says so in chat once per login.
+local errSeen, errWarned = {}, false
+function ns.Safe(where, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if ok then return true end
+    local msg = where .. ": " .. tostring(err)
+    if errSeen[msg] then return false end
+    errSeen[msg] = true
+    if ns.db then
+        ns.db.errors = ns.db.errors or {}
+        local list = ns.db.errors
+        table.insert(list, 1, { at = time and time() or 0, msg = msg, phase = phase })
+        while #list > 10 do table.remove(list) end
+    end
+    if not errWarned then
+        errWarned = true
+        ns.Print("hit an error (the clock keeps running). Type /shmoney debug and send me what it says.")
+    end
+    return false
+end
+
 function ns.DebugReport()
+    local errs = ns.db.errors or {}
+    if #errs > 0 then
+        ns.Print("errors (newest first):")
+        for i, e in ipairs(errs) do ns.Print(string.format("%d) %s  %s", i, date("%m-%d %H:%M", e.at), e.msg)) end
+    end
     local list = ns.db.blocked or {}
     if #list == 0 then
         ns.Print("no blocked actions recorded since this was installed.")

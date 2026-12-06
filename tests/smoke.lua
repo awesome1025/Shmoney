@@ -94,6 +94,38 @@ end)
 check("farm card sub-tabs", ok, err)
 ok, err = pcall(function() findButton("Crafting"):Click(); findButton("Alch"):Click(); findButton("All"):Click() end)
 check("crafting tab with profession filter", ok and ns.db.ui.tab == "crafting", err)
+-- recipe sources and vendor spots come from the generated data
+local salt
+for _, c in ipairs(ns.CRAFTS) do if c.s == 19566 then salt = c end end
+check("Salt Shaker listed with Forever's 71h cooldown", salt and salt.cd == 71 and ns.FormatCooldown(salt.cd) == "71h")
+local flask
+for _, c in ipairs(ns.CRAFTS) do if c.rec and ns.CRAFT_SOURCES[c.rec] and ns.CRAFT_SOURCES[c.rec].v then flask = c; break end end
+local lines, spot = ns.Crafts.Source(flask)
+check("a vendor recipe says who sells it and gives a waypoint", lines[1]:find("^Sold by") and spot and spot.map and spot.x, lines[1])
+check("trainer recipes say so", ns.Crafts.Source({ p = "Tailoring", m = {} })[1] == "Any Tailoring trainer")
+check("sales per day keep a decimal under 10", ns.FormatPerDay(0.14) == "0.1" and ns.FormatPerDay(0.5) == "0.5" and ns.FormatPerDay(57.4) == "57")
+check("10 minute cooldowns read as minutes", ns.FormatCooldown(0.17) == "10 min")
+-- favorites: right-click stars a row and it sorts to the top
+ok, err = pcall(function() findButton("Farms"):Click() end)
+-- the visible farm list rows, top to bottom (stub frames answer unknown fields with a function, so use rawget)
+local function farmRowsShown()
+    local out = {}
+    for _, f in ipairs(W.frames) do
+        local item, cells = rawget(f, "item"), rawget(f, "cells")
+        if type(item) == "table" and item.zone and type(cells) == "table" and f.shown then out[#out + 1] = f end
+    end
+    return out
+end
+local rowsNow = farmRowsShown()
+local second = rowsNow[2] and rawget(rowsNow[2], "item")
+ok, err = pcall(function() rowsNow[2].scripts.OnClick(rowsNow[2], "RightButton") end)
+check("right-click stars a farm", ok and second and ns.db.favorites and ns.db.favorites[second.id], err)
+rowsNow = farmRowsShown()
+check("starred farms sort to the top", rawget(rowsNow[1], "item") == second and rawget(rowsNow[1], "cells")[1].text:find("RaidTargetingIcon"),
+    rawget(rowsNow[1], "item") and rawget(rowsNow[1], "item").id)
+ns.db.favorites = nil
+ok, err = pcall(function() findButton("About"):Click() end)
+check("About window", ok and ShmoneyAbout and ShmoneyAbout:IsShown(), err)
 ok, err = pcall(function() findButton("Farms"):Click() end)
 check("back to farms", ok and ns.db.ui.tab == "farms", err)
 ok, err = pcall(function() findButton("_"):Click() end)

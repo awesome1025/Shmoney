@@ -81,6 +81,7 @@ IsInInstance = function() return W.inInstance end
 InCombatLockdown = function() return W.combat end
 GetSubZoneText = function() return "Irontree Woods" end
 GetZoneText = function() return "Felwood" end
+GetRealZoneText = function() return W.realZone or "Felwood" end
 GetNumTalentTabs = function() return 3 end
 GetTalentTabInfo = function(i) return ({ "Arcane", "Fire", "Frost" })[i], "icon", ({ 11, 0, 40 })[i] end
 GetMacroIndexByName = function(n) return W.macros[n] and W.macros[n].idx or 0 end

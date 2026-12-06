@@ -9,7 +9,7 @@ local UI = {}
 ns.UI = UI
 
 local WIDTH, HEIGHT, ROW_H, ROWS = 920, 560, 18, 21
-local LIST_W, CARD_W = 548, 330
+local LIST_W, CARD_W = 568, 316
 local GREEN, GRAY, GOLD, ORANGE, RED, WHITE = "|cff40ff40", "|cff909090", "|cffffd100", "|cffff8000", "|cffff4040", "|cffffffff"
 local TYPES = { { "all", "All" }, { "mob", "Mobs" }, { "herb", "Herbs" }, { "ore", "Ore" }, { "fish", "Fishing" }, { "dungeon", "Dungeons" } }
 local TYPE_LABEL = { mob = "Mob", herb = "Herb", ore = "Ore", fish = "Fish", dungeon = "Dgn" }
@@ -81,7 +81,11 @@ local function List(parent, name, cols, onPick)
             row.cells[c] = fs
             cx = cx + col[2]
         end
-        row:SetScript("OnClick", function(self) if self.item then onPick(self.item) end end)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row:SetScript("OnClick", function(self, button)
+            if not self.item then return end
+            if button == "RightButton" and L.onFavorite then L.onFavorite(self.item) else onPick(self.item) end
+        end)
         L.rows[i] = row
     end
     function L:Update(current)
@@ -104,14 +108,33 @@ local function List(parent, name, cols, onPick)
 end
 
 -- ------------------------------------------------------------------ farm helpers
-local function money(c) return ns.ShortMoney(math.floor(c or 0)) end
+local function money(c) return ns.ShortCoins(math.floor(c or 0)) end
+local function lmoney(c) return ns.ListCoins(math.floor(c or 0)) end
+
+-- Favorites: right-click a farm or recipe to star it; starred rows sort to the top.
+local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:12:12|t"
+local function isFav(key) return (ns.db.favorites and ns.db.favorites[key]) and true or false end
+local function toggleFav(key)
+    ns.db.favorites = ns.db.favorites or {}
+    ns.db.favorites[key] = (not ns.db.favorites[key]) or nil
+    UI.Refresh()
+end
+
+-- "TSM - last AH scan 3h ago": where prices come from and how fresh your own scan is
+local function priceStatus()
+    local src = ns.Prices.HasTSM() and "TSM" or (ns.Prices.HasAuctionator() and "Auctionator" or "vendor prices only")
+    local sv = AUCTIONATOR_SAVEDVARS
+    local t = type(sv) == "table" and math.max(tonumber(sv.TimeOfLastBrowseScan) or 0, tonumber(sv.TimeOfLastGetAllScan) or 0) or 0
+    if t > 0 then src = src .. "  -  last AH scan " .. ns.FormatAge(time() - t) .. " ago" end
+    return src
+end
 
 -- Headline number for a farm: players' reported range when we have one, else the model at your prices.
-local function headline(f)
-    if f.reportedGPH then return f.reportedGPH[1] .. "-" .. f.reportedGPH[2] .. "g", "reported by players" end
+local function headline(f, fmt)
+    if f.reportedGPH then return f.reportedGPH[1] .. "-" .. f.reportedGPH[2] .. ns.GOLD_ICON, "reported by players" end
     local pred = ns.FarmPrediction(f)
     if f.type == "dungeon" and (pred or 0) == 0 then return "?", "no data yet - track a run" end
-    return money(pred), "model, at your prices"
+    return (fmt or money)(pred), "max predicted"
 end
 
 local function lvlText(f)
@@ -139,17 +162,19 @@ local function farmRows()
             local m = mine[f.id]
             local myGph = m and m.secs > 300 and (m.value * 3600 / m.secs) or nil
             local meas = f.measured and ns.FarmPrediction(f, "measured")
-            local head = headline(f)
+            local head = headline(f, lmoney)
+            local fav = isFav(f.id)
             out[#out + 1] = {
-                item = f, pred = pred or -1, mine = myGph or -1, meas = meas or -1,
-                cells = { TYPE_LABEL[f.type] or f.type, f.name, f.zone, lvlText(f),
+                item = f, pred = pred or -1, mine = myGph or -1, meas = meas or -1, fav = fav,
+                cells = { fav and STAR or "", TYPE_LABEL[f.type] or f.type, ns.ShortFarmName(f.name), f.zone, lvlText(f),
                     (f.reportedGPH and GOLD or "") .. head .. (f.reportedGPH and "|r" or ""),
-                    myGph and (GREEN .. money(myGph) .. "|r") or (GRAY .. "-|r") },
+                    myGph and (GREEN .. lmoney(myGph) .. "|r") or (GRAY .. "-|r") },
             }
         end
     end
     local key = s.sortKey
     table.sort(out, function(a, b)
+        if a.fav ~= b.fav then return a.fav end
         if key == "zone" then if a.item.zone ~= b.item.zone then return a.item.zone < b.item.zone end return a.pred > b.pred end
         if key == "mine" and a.mine ~= b.mine then return a.mine > b.mine end
         if key == "measured" and a.meas ~= b.meas then return a.meas > b.meas end
@@ -267,14 +292,14 @@ local function buildCard(parent)
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.itemID) else GameTooltip:SetHyperlink("item:" .. self.itemID) end
             local v, src = ns.Prices.Value(self.itemID)
-            GameTooltip:AddLine("Shmoney: " .. ns.FormatMoney(v) .. " each (" .. src .. ")", 0.25, 1, 0.25)
+            GameTooltip:AddLine("Shmoney: " .. ns.Coins(v) .. " each (" .. src .. ")", 0.25, 1, 0.25)
             GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
         c.loot[i] = r
     end
     -- actions
-    c.start = Button(c, "Start farm", 104, function()
+    c.start = Button(c, "Start farm", 96, function()
         if ns.Session.current then ns.Session.Stop()
         elseif selected then
             ns.Session.Start(selected)
@@ -282,9 +307,9 @@ local function buildCard(parent)
         end
     end)
     c.start:SetPoint("BOTTOMLEFT", 8, 8)
-    c.way = Button(c, "Waypoint", 90, function() if selected then ns.Waypoint(selected) end end)
+    c.way = Button(c, "Waypoint", 84, function() if selected then ns.Waypoint(selected) end end)
     c.way:SetPoint("LEFT", c.start, "RIGHT", 4, 0)
-    c.macro = Button(c, "Target macro", 110, function() if selected then ns.Macros.Create(selected) end end)
+    c.macro = Button(c, "Target macro", 104, function() if selected then ns.Macros.Create(selected) end end)
     c.macro:SetPoint("LEFT", c.way, "RIGHT", 4, 0)
     return c
 end
@@ -353,16 +378,18 @@ local function craftRows()
             if ok and (e.profit or 0) <= 0 then ok = false end
             if ok then
                 local margin = e.cost > 0 and (e.profit / e.cost) or 99
-                out[#out + 1] = { item = c, e = e, margin = margin,
-                    cells = { ns.Crafts.SHORT[c.p] or c.p, ns.Crafts.Title(c) .. (c.cd and (GRAY .. " (cd)|r") or ""), tostring(c.r or ""),
-                        money(e.cost), e.ah and money(e.ah) or (GRAY .. "-|r"), money(e.vendor),
-                        GREEN .. "+" .. money(s.craftVendorOnly and e.vendorProfit or e.profit) .. "|r",
-                        e.sold and string.format("%.0f", e.sold) or (GRAY .. "-|r") } }
+                local fav = isFav("craft:" .. c.s)
+                out[#out + 1] = { item = c, e = e, margin = margin, fav = fav,
+                    cells = { fav and STAR or "", ns.Crafts.SHORT[c.p] or c.p, ns.Crafts.Title(c) .. (c.cd and (GRAY .. " (cd)|r") or ""), tostring(c.r or ""),
+                        lmoney(e.cost), e.ah and lmoney(e.ah) or (GRAY .. "-|r"), lmoney(e.vendor),
+                        GREEN .. "+" .. lmoney(s.craftVendorOnly and e.vendorProfit or e.profit) .. "|r",
+                        ns.FormatPerDay(e.sold) or (GRAY .. "-|r") } }
             end
         end
     end
     local key = s.craftSort or "profit"
     table.sort(out, function(a, b)
+        if a.fav ~= b.fav then return a.fav end
         local x, y
         if key == "vendor" then x, y = a.e.vendorProfit or -1e9, b.e.vendorProfit or -1e9
         elseif key == "margin" then x, y = a.margin, b.margin
@@ -378,37 +405,67 @@ local function buildCraftCard(parent)
     local c = Panel(parent)
     c:SetSize(CARD_W, ROWS * ROW_H + ROW_H + 2)
     c:SetPoint("TOPLEFT", 14 + LIST_W + 8, -88)
-    c.title = Label(c, "", "GameFontNormal"); c.title:SetPoint("TOPLEFT", 8, -8); c.title:SetWidth(CARD_W - 16)
+    c.title = Label(c, "", "GameFontNormal"); c.title:SetPoint("TOPLEFT", 8, -8); c.title:SetWidth(CARD_W - 16); c.title:SetWordWrap(false)
     c.sub = Label(c, "", "GameFontDisableSmall"); c.sub:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -2); c.sub:SetWidth(CARD_W - 16)
     c.big = Label(c, "", "GameFontNormalHuge"); c.big:SetPoint("TOPLEFT", c.sub, "BOTTOMLEFT", 0, -6)
     c.bigNote = Label(c, "", "GameFontDisableSmall"); c.bigNote:SetPoint("LEFT", c.big, "RIGHT", 8, -2)
     c.text = Label(c, "", "GameFontHighlightSmall")
     c.text:SetPoint("TOPLEFT", 10, -80); c.text:SetWidth(CARD_W - 20); c.text:SetJustifyV("TOP"); c.text:SetSpacing(3)
+    -- waypoints to the recipe (vendor or the mob that drops it) and to a vendor selling the materials
+    c.recBtn = Button(c, "Go to recipe", 110, function() if c.recSpot then ns.Waypoint(c.recSpot) end end)
+    c.recBtn:SetPoint("BOTTOMLEFT", 8, 8)
+    c.matBtn = Button(c, "Go to vendor", 110, function() if c.matSpot then ns.Waypoint(c.matSpot) end end)
+    c.matBtn:SetPoint("LEFT", c.recBtn, "RIGHT", 4, 0)
     return c
 end
 
 local function fillCraftCard(c)
     local k = craftCard
-    if not c then k.title:SetText("Pick a recipe"); k.sub:SetText(""); k.big:SetText(""); k.bigNote:SetText(""); k.text:SetText(""); return end
+    if not c then
+        k.title:SetText("Pick a recipe"); k.sub:SetText(""); k.big:SetText(""); k.bigNote:SetText(""); k.text:SetText("")
+        k.recBtn:Hide(); k.matBtn:Hide(); return
+    end
     local e = ns.Crafts.Evaluate(c)
     k.title:SetText(ns.Crafts.Title(c) .. (c.c ~= 1 and (" x" .. c.c) or ""))
-    k.sub:SetText(c.p .. " " .. (c.r or "?") .. "  -  " .. (c.rec and ("needs " .. ns.Crafts.Name(c.rec)) or "trainer") .. (c.cd and ("  -  " .. c.cd .. "h cooldown") or ""))
+    local cd = c.cd and ("  -  " .. ns.FormatCooldown(c.cd) .. " cooldown" .. (c.sh and " (shared with transmutes)" or "")) or ""
+    k.sub:SetText(c.p .. " " .. (c.r or "?") .. cd)
     k.big:SetText(GREEN .. "+" .. money(e.profit) .. "|r")
     k.bigNote:SetText("profit per craft")
+
     local L = { GOLD .. "Materials|r" }
     for _, m in ipairs(c.m) do
         local each, src = ns.Crafts.MatCost(m[1])
         L[#L + 1] = string.format("  %dx %s  %s%s|r %s(%s)|r", m[2], ns.Crafts.Name(m[1]), WHITE, each and money(each * m[2]) or "?", GRAY, src or "no price")
     end
-    L[#L + 1] = "  Total: " .. WHITE .. money(e.cost) .. "|r" .. (ns.Legacy.Rank("bartering") > 0 and (GRAY .. "  (vendor mats -" .. ns.Legacy.Rank("bartering") * 5 .. "% Bartering)|r") or "")
+    L[#L + 1] = "  Total: " .. WHITE .. money(e.cost) .. "|r" .. (ns.Legacy.Rank("bartering") > 0 and (GRAY .. "  (Bartering -" .. ns.Legacy.Rank("bartering") * 5 .. "% at vendors)|r") or "")
+    local vendorMats, matSpot = ns.Crafts.VendorMats(c), nil
+    for _, vm in ipairs(vendorMats) do
+        local v = vm[2]
+        if v then
+            L[#L + 1] = GRAY .. string.format("  %s: %s, %s %.0f, %.0f", ns.Crafts.Name(vm[1]), v[1], v[2], v[3], v[4]) .. "|r"
+            matSpot = matSpot or ns.Crafts.Spot(v[1], v[2], v[3], v[4], v[5])
+        end
+    end
+
     L[#L + 1] = " "
     L[#L + 1] = GOLD .. "Sell|r"
-    L[#L + 1] = "  Auction house (after cut): " .. (e.ah and money(e.ah) or (GRAY .. "no price|r"))
-    L[#L + 1] = "  Vendor: " .. money(e.vendor) .. ((e.vendorProfit or 0) > 0 and (GREEN .. "  vendor flip +" .. money(e.vendorProfit) .. "|r") or "")
-    L[#L + 1] = "  Sells per day (region): " .. (e.sold and string.format("%.0f", e.sold) or "?")
-    if (e.sold or 99) < 3 then L[#L + 1] = ORANGE .. "  Slow seller - you may sit on these." .. "|r" end
-    if not ns.Crafts.CanCraft(c) then L[#L + 1] = RED .. "You don't have " .. c.p .. " " .. (c.r or "") .. "|r" end
+    L[#L + 1] = "  AH, after the cut: " .. (e.ah and money(e.ah) or (GRAY .. "no price|r"))
+    L[#L + 1] = "  Vendor: " .. money(e.vendor) .. ((e.vendorProfit or 0) > 0 and (GREEN .. "  (vendor flip +" .. money(e.vendorProfit) .. ")|r") or "")
+    local perDay = ns.FormatPerDay(e.sold)
+    L[#L + 1] = "  Sold per day: " .. (perDay or "?") .. ((e.sold and e.sold < 1 and e.sold > 0) and (ORANGE .. string.format("  (about 1 every %.0f days)", 1 / e.sold) .. "|r") or "")
+
+    L[#L + 1] = " "
+    L[#L + 1] = GOLD .. "Recipe|r"
+    local lines, recSpot = ns.Crafts.Source(c)
+    for _, line in ipairs(lines) do L[#L + 1] = "  " .. line end
+    if not ns.Crafts.CanCraft(c) then L[#L + 1] = RED .. "  You don't have " .. c.p .. " " .. (c.r or "") .. "|r" end
     k.text:SetText(table.concat(L, "\n"))
+
+    k.recSpot, k.matSpot = recSpot, matSpot
+    k.recBtn:SetShown(recSpot ~= nil)
+    k.matBtn:SetShown(matSpot ~= nil)
+    k.matBtn:ClearAllPoints()
+    if recSpot then k.matBtn:SetPoint("LEFT", k.recBtn, "RIGHT", 4, 0) else k.matBtn:SetPoint("BOTTOMLEFT", 8, 8) end
 end
 
 -- ------------------------------------------------------------------ history
@@ -420,7 +477,7 @@ local function historyRows()
     for i = #list, 1, -1 do
         local r = list[i]
         if q == "" or (r.farmName or ""):lower():find(q, 1, true) then
-            out[#out + 1] = { item = r, cells = { date("%m-%d %H:%M", r.start or 0), r.farmName or "?", ns.FormatDuration(r.active or 0),
+            out[#out + 1] = { item = r, cells = { date("%m-%d %H:%M", r.start or 0), ns.ShortFarmName(r.farmName), ns.FormatDuration(r.active or 0),
                 money(r.value), GREEN .. money(sessionGPH(r)) .. "|r",
                 string.format("%.0f %s", ns.Session.PerHour(ns.Session.Units(r), r), ns.Session.UnitName(r)) } }
         end
@@ -486,7 +543,7 @@ local function fillHistoryCard(r)
     k.big:SetText(GREEN .. money(sessionGPH(r)) .. "/h|r")
     k.bigNote:SetText("over " .. ns.FormatDuration(r.active or 0))
     local L = {}
-    L[#L + 1] = "Earned " .. WHITE .. ns.FormatMoney(r.value or 0) .. "|r" .. GRAY .. "  (coin " .. money(r.coin) .. ")|r"
+    L[#L + 1] = "Earned " .. WHITE .. ns.Coins(r.value or 0) .. "|r" .. GRAY .. "  (coin " .. money(r.coin) .. ")|r"
     L[#L + 1] = string.format("%d %s  %s(%.0f/h)|r", ns.Session.Units(r), ns.Session.UnitName(r), GRAY, ns.Session.PerHour(ns.Session.Units(r), r))
     local f = ns.FindFarm(r.farm)
     local pred = f and ns.FarmPrediction(f)
@@ -526,7 +583,7 @@ local function build()
     tinsert(UISpecialFrames, "ShmoneyFrame")
     local title = type(frame.TitleText) == "table" and frame.TitleText or Label(frame, "", "GameFontNormal")
     if type(frame.TitleText) ~= "table" then title:SetPoint("TOP", 0, -5) end
-    title:SetText("Shmoney " .. ns.VERSION)
+    title:SetText("ShmoneyWoWAddon")
 
     -- shrink to the tracker (like Yield's minimize)
     local mini = Button(frame, "_", 22, function() UI.Minimize() end, 18)
@@ -559,8 +616,9 @@ local function build()
         UI.Refresh()
     end)
     sortBtn:SetPoint("TOPLEFT", 432, -58)
-    farmList = List(fv, "ShmoneyFarmScroll", { { "Type", 40 }, { "Farm", 212 }, { "Zone", 120 }, { "Lvl", 46, "CENTER" }, { "g/h", 62, "RIGHT" }, { "You", 46, "RIGHT" } },
+    farmList = List(fv, "ShmoneyFarmScroll", { { "", 16 }, { "Type", 36 }, { "Farm", 210 }, { "Zone", 118 }, { "Lvl", 46, "CENTER" }, { "g/h", 62, "RIGHT" }, { "You", 58, "RIGHT" } },
         function(f) selected = f; UI.Refresh() end)
+    farmList.onFavorite = function(f) toggleFav(f.id) end
     card = buildCard(fv)
 
     -- CRAFTING view
@@ -592,9 +650,10 @@ local function build()
         UI.Refresh()
     end)
     craftSortBtn:SetPoint("TOPLEFT", 464, -58)
-    craftList = List(cv, "ShmoneyCraftScroll", { { "Prof", 40 }, { "Craft", 170 }, { "Skill", 36, "CENTER" }, { "Cost", 56, "RIGHT" },
-        { "AH", 56, "RIGHT" }, { "Vendor", 56, "RIGHT" }, { "Profit", 60, "RIGHT" }, { "/day", 44, "RIGHT" } },
+    craftList = List(cv, "ShmoneyCraftScroll", { { "", 16 }, { "Prof", 36 }, { "Craft", 184 }, { "Skill", 34, "CENTER" }, { "Cost", 56, "RIGHT" },
+        { "AH", 56, "RIGHT" }, { "Vendor", 52, "RIGHT" }, { "Profit", 64, "RIGHT" }, { "/day", 48, "RIGHT" } },
         function(c) selectedCraft = c; UI.Refresh() end)
+    craftList.onFavorite = function(c) toggleFav("craft:" .. c.s) end
     craftCard = buildCraftCard(cv)
 
     -- HISTORY view
@@ -604,7 +663,7 @@ local function build()
     histSearch:SetScript("OnTextChanged", function() if histList then FauxScrollFrame_SetOffset(histList.scroll, 0); UI.Refresh() end end)
     histSearch:SetScript("OnEscapePressed", histSearch.ClearFocus)
     local hl = Label(hv, "search farm", "GameFontDisableSmall"); hl:SetPoint("LEFT", histSearch, "RIGHT", 6, 0)
-    histList = List(hv, "ShmoneyHistoryScroll", { { "When", 74 }, { "Farm", 200 }, { "Time", 56, "RIGHT" }, { "Earned", 62, "RIGHT" },
+    histList = List(hv, "ShmoneyHistoryScroll", { { "When", 74 }, { "Farm", 222 }, { "Time", 56, "RIGHT" }, { "Earned", 62, "RIGHT" },
         { "g/h", 62, "RIGHT" }, { "Rate", 70, "RIGHT" } },
         function(r) selectedSession = r; UI.Refresh() end)
     histCard = buildHistoryCard(hv)
@@ -614,6 +673,8 @@ local function build()
     exp:SetPoint("BOTTOMLEFT", 16, 12)
     local leg = Button(frame, "Legacy perks", 110, function() UI.ShowLegacy() end)
     leg:SetPoint("LEFT", exp, "RIGHT", 6, 0)
+    local about = Button(frame, "About", 70, function() UI.ShowAbout() end)
+    about:SetPoint("LEFT", leg, "RIGHT", 6, 0)
     statusText = Label(frame, "", "GameFontDisableSmall")
     statusText:SetPoint("BOTTOMRIGHT", -16, 18); statusText:SetJustifyH("RIGHT")
 
@@ -655,7 +716,7 @@ function UI.Refresh()
         craftList.current = selectedCraft
         craftList:Update(selectedCraft)
         fillCraftCard(selectedCraft)
-        statusText:SetText(string.format("%d profitable recipes  -  prices: %s", #rows, s.priceSource))
+        statusText:SetText(string.format("%d profitable recipes  -  %s  -  right-click to star", #rows, priceStatus()))
         return
     end
     for k, b in pairs(typeButtons) do if k == s.filterType then b:LockHighlight() else b:UnlockHighlight() end end
@@ -666,8 +727,7 @@ function UI.Refresh()
     farmList.current = selected
     farmList:Update(selected)
     fillCard(selected)
-    statusText:SetText(string.format("%d farms  -  prices: %s%s", #rows, s.priceSource,
-        ns.Prices.HasTSM() and " (TSM)" or (ns.Prices.HasAuctionator() and " (Auctionator)" or " (vendor only)")))
+    statusText:SetText(string.format("%d farms  -  %s  -  right-click to star", #rows, priceStatus()))
 end
 
 function UI.Toggle()
@@ -691,7 +751,7 @@ local function legacyRefresh()
         r.value:SetText(rank .. " / " .. r.perk.max)
         r.desc:SetText(GRAY .. string.format(r.perk.text, math.max(rank, 1) * r.perk.per) .. "|r")
     end
-    local ds = ns.Legacy.Rank("dedicatedStudy") > 0 and ("Dedicated Study at max professions: about " .. ns.ShortMoney(ns.Legacy.DedicatedStudyValue()) .. " per day (2-4 essences).") or ""
+    local ds = ns.Legacy.Rank("dedicatedStudy") > 0 and ("Dedicated Study at max professions: about " .. ns.ShortCoins(ns.Legacy.DedicatedStudyValue()) .. " per day (2-4 essences).") or ""
     legacyFrame.foot:SetText(GRAY .. ds .. "|r")
     if UI.OnPerksChanged then UI.OnPerksChanged() end
 end
@@ -824,6 +884,47 @@ end
 
 -- ------------------------------------------------------------------ export window
 local exportFrame
+-- ------------------------------------------------------------------ about
+local aboutFrame
+function UI.ShowAbout()
+    if not aboutFrame then
+        local f = CreateFrame("Frame", "ShmoneyAbout", UIParent, "BasicFrameTemplateWithInset")
+        f:SetSize(400, 318); f:SetPoint("CENTER", 0, 40); f:SetFrameStrata("DIALOG")
+        f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        tinsert(UISpecialFrames, "ShmoneyAbout")
+        local t = type(f.TitleText) == "table" and f.TitleText or Label(f, "", "GameFontNormal")
+        t:SetText("About Shmoney")
+        local head = Label(f, GOLD .. "Shmoney " .. ns.VERSION .. "|r", "GameFontNormalLarge"); head:SetPoint("TOPLEFT", 18, -34)
+        local body = Label(f, table.concat({
+            "Find a farm, play, and see what you really make per hour.",
+            " ",
+            GOLD .. "Where the numbers come from|r",
+            "Spawns, respawn timers and drop rates are from the classic world",
+            "database, priced with your own TSM or Auctionator data. The tracker",
+            "only counts what you actually loot.",
+            " ",
+            GOLD .. "Help make it better|r",
+            "Export your sessions and post the codes. Real runs beat the model.",
+            " ",
+            GOLD .. "Credits|r",
+            "World data: vMaNGOS (GPL-2.0). Zone maps: wago.tools.",
+            "Prices: TradeSkillMaster, Auctionator.",
+            "Shmoney is free software under the GPL-2.0.",
+        }, "\n"), "GameFontHighlightSmall")
+        body:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -8); body:SetWidth(364); body:SetSpacing(2)
+        local link = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+        link:SetSize(300, 20); link:SetPoint("BOTTOMLEFT", 24, 16); link:SetAutoFocus(false)
+        link:SetScript("OnShow", function(self) self:SetText(ns.URL or ""); self:SetCursorPosition(0) end)
+        link:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+        link:SetScript("OnTextChanged", function(self, user) if user then self:SetText(ns.URL or ""); self:HighlightText() end end)
+        link:SetScript("OnEscapePressed", link.ClearFocus)
+        local hint = Label(f, "Ctrl+C", "GameFontDisableSmall"); hint:SetPoint("LEFT", link, "RIGHT", 8, 0)
+        aboutFrame = f
+    end
+    aboutFrame:Show()
+end
+
 function UI.ShowExport(all)
     local codes = ns.Export.Collect(all)
     if not exportFrame then

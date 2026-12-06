@@ -256,7 +256,7 @@ ns.Session.Start(farm); W.Tick(5)
 local active = ns.charDB.active
 ns.Session.current = nil
 ns.Session.Restore()
-check("unfinished session restored, paused", ns.Session.current == active and active.paused == true)
+check("unfinished session restored, waiting for the next kill or loot", ns.Session.current == active and not active.paused and active.waiting == true)
 ns.Session.Stop(true)
 
 print("Targeting macro")
@@ -342,6 +342,7 @@ W.target = nil; W.lootSources = { "GameObject-0-1-1-1-180751-1" }
 W.Fire("LOOT_OPENED"); lootMsg(21228); W.Fire("LOOT_CLOSED")
 fd = ns.Session.Feed(frec, 5)
 check("feed: newest first, a catch is labelled Fishing", #fd == 2 and fd[1].src == "Fishing" and fd[1].items[21228] == 1 and fd[2].src == "Toxic Horror", fd[1] and fd[1].src)
+check("feed: a looted trunk isn't valued at its average contents", fd[1].hasBox and fd[1].value < ns.PredictValue(21228), fd[1].value)
 W.gametime = W.gametime + 5
 W.bags = { [21228] = 1 }
 W.lootSources = { "Item-0-1-1-1-0000000000AB", "Item-0-1-1-1-0000000000AB" }
@@ -384,10 +385,50 @@ W.Tick(400)
 check("no loot for a while: the clock keeps running", ar.active == 410, ar.active)
 W.afk = true; W.Tick(30); W.afk = false
 check("AFK: the clock stops at once", ar.active == 410, ar.active)
+-- a bug in the kill check or the tracker must never freeze the clock
+local realCheck, realRefresh = ns.Session.CheckTarget, ns.HUD.Refresh
+ns.Session.CheckTarget = function() error("boom") end
+ns.HUD.Refresh = function() error("bang") end
+W.Tick(10)
+ns.Session.CheckTarget, ns.HUD.Refresh = realCheck, realRefresh
+check("errors elsewhere don't stop the clock", ar.active == 420, ar.active)
+check("errors are kept for /shmoney debug", ns.db.errors and #ns.db.errors == 2 and ns.db.errors[1].msg:find("boom") ~= nil,
+    ns.db.errors and ns.db.errors[1] and ns.db.errors[1].msg)
+ns.db.errors = nil
 ns.Session.Stop(true)
 ns.Session.OnSpellSucceeded("Fishing"); W.lootSources = { "GameObject-0-1-1-1-1-1" }; W.Fire("LOOT_OPENED")
 check("a catch auto-starts a fishing session", ns.Session.current and ns.Session.current.farmType == "fish" and ns.Session.current.gathers.fish == 1)
 ns.Session.Stop(true); W.lootSources = nil
+
+print("Farm detection")
+W.realZone = "Blasted Lands"
+W.target = { guid = "Creature-0-1-1-1-5988-77", name = "Scorpok Stinger", dead = true }
+W.Tick(1)
+check("killing a farm's main mob picks that farm", ns.Session.current and ns.Session.current.farm == "mob:blasted-lands:scorpok-stinger",
+    ns.Session.current and ns.Session.current.farm)
+check("the tracker title uses the short name", ns.ShortFarmName(ns.Session.current.farmName) == "Scorpok Stinger")
+ns.Session.Stop(true); W.target = nil
+W.realZone = "Feralas"
+ns.Session.OnSpellSucceeded("Herb Gathering")
+check("a herb gather picks the zone's herb route", ns.Session.current and ns.Session.current.farm == "herb:feralas", ns.Session.current and ns.Session.current.farm)
+ns.Session.Stop(true)
+W.realZone = "Blasted Lands"
+ns.Session.Start(ns.FindFarm("mob:blasted-lands:black-slayer"))
+W.target = { guid = "Creature-0-1-1-1-5988-78", name = "Scorpok Stinger", dead = true }
+W.Tick(1)
+check("a farm you picked yourself is never changed", ns.Session.current.farm == "mob:blasted-lands:black-slayer")
+ns.Session.Stop(true); W.target = nil; W.realZone = nil
+
+print("Money and names")
+check("coins: full form has gold, silver and copper icons", ns.Coins(12345):find("GoldIcon") and ns.Coins(12345):find("CopperIcon") and ns.Coins(12345):sub(1, 1) == "1")
+check("coins: 1.6g shows as 1 gold 60 silver", ns.ShortCoins(16000):match("^1|T.-GoldIcon.-|t 60|T.-SilverIcon") ~= nil, ns.ShortCoins(16000))
+check("coins: 100g+ shows gold only", not ns.ShortCoins(1234567):find("Silver"), ns.ShortCoins(1234567))
+check("coins: under 1g shows silver only", ns.ShortCoins(5234):match("^52|T.-SilverIcon.-|t$") ~= nil, ns.ShortCoins(5234))
+check("short farm names drop the zone and second mob", ns.ShortFarmName("Stonescale Eel Swarm (Feralas)") == "Stonescale Eel Swarm"
+    and ns.ShortFarmName("Scorpok Stinger & Black Slayer") == "Scorpok Stinger" and ns.ShortFarmName("Farming in Felwood") == "Farming in Felwood")
+check("dungeons use their nicknames", ns.ShortFarmName("Zul'Farrak: full clear at 60") == "ZF: full clear" and ns.ShortFarmName("Dire Maul North: Hunter tribute run") == "DM North: Hunter tribute run"
+    and ns.ShortFarmName("Fishing: Stratholme (Eastern Plaguelands)") == "Fishing: Stratholme", ns.ShortFarmName("Zul'Farrak: full clear at 60"))
+
 SlashCmdList.SHMONEY("autostart off")
 W.Fire("CHAT_MSG_MONEY", "You loot 5 Silver")
 check("autostart off: nothing starts", ns.Session.current == nil)

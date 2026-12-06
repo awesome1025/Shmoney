@@ -84,11 +84,12 @@ local function feedTooltip(self)
     local e = self.event
     if not e then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddDoubleLine(e.src, ns.FormatMoney(math.floor(e.value)), 1, 0.82, 0, 1, 1, 1)
-    if (e.coin or 0) > 0 then GameTooltip:AddDoubleLine("Coin", ns.FormatMoney(e.coin), 0.8, 0.8, 0.8, 1, 1, 1) end
+    GameTooltip:AddDoubleLine(e.src, ns.Coins(math.floor(e.value)), 1, 0.82, 0, 1, 1, 1)
+    if (e.coin or 0) > 0 then GameTooltip:AddDoubleLine("Coin", ns.Coins(e.coin), 0.8, 0.8, 0.8, 1, 1, 1) end
     for id, n in pairs(e.items) do
-        GameTooltip:AddDoubleLine(qualityHex(id) .. itemName(id) .. "|r" .. (n > 1 and (" x" .. n) or ""),
-            ns.FormatMoney(math.floor(ns.PredictValue(id) * n)), 1, 1, 1, 1, 1, 1)
+        -- an unopened box shows no value here; the line for opening it shows what was inside
+        local right = ns.Session.IsBox(id) and "|cff999999open it to see|r" or ns.Coins(math.floor(ns.Session.FeedItemValue(id) * n))
+        GameTooltip:AddDoubleLine(qualityHex(id) .. itemName(id) .. "|r" .. (n > 1 and (" x" .. n) or ""), right, 1, 1, 1, 1, 1, 1)
     end
     GameTooltip:Show()
 end
@@ -192,7 +193,7 @@ function H.Tooltip(owner)
     if not rec then return end
     local b = ns.Prices.Breakdown(rec.items)
     local value = ns.Session.Value(rec)
-    local function money(c) return ns.FormatMoney(c) end
+    local function money(c) return ns.Coins(c) end
     GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
     GameTooltip:AddLine("Shmoney - " .. rec.farmName, 1, 0.82, 0)
     GameTooltip:AddLine(ns.Spec.Label(rec), 0.7, 0.7, 0.7)
@@ -201,7 +202,7 @@ function H.Tooltip(owner)
     GameTooltip:AddDoubleLine("   Items you'd sell on the AH", money(b.ah), 0.8, 0.8, 0.8, 1, 1, 1)
     GameTooltip:AddDoubleLine("   Items you'd vendor", money(b.vendor), 0.8, 0.8, 0.8, 1, 1, 1)
     GameTooltip:AddDoubleLine("   Coin looted", money(rec.coin), 0.8, 0.8, 0.8, 1, 1, 1)
-    GameTooltip:AddDoubleLine("If you vendored everything", money(b.floor + rec.coin) .. "  (" .. ns.ShortMoney(math.floor(ns.Session.PerHour(b.floor + rec.coin, rec))) .. "/h)", 1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine("If you vendored everything", money(b.floor + rec.coin) .. "  (" .. ns.ShortCoins(math.floor(ns.Session.PerHour(b.floor + rec.coin, rec))) .. "/h)", 1, 1, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(ns.Session.UnitName(rec):gsub("^%l", string.upper), tostring(ns.Session.Units(rec)), 1, 1, 1, 1, 1, 1)
     local f = ns.FindFarm(rec.farm)
     local pred = f and ns.FarmPrediction(f)
@@ -236,7 +237,8 @@ local function fillFeed(rec)
             r.event = ev
             r.icon:SetTexture((ev.best and itemIcon(ev.best)) or KIND_ICON[ev.kind] or COIN_ICON)
             r.name:SetText(feedLabel(ev))
-            r.value:SetText(ns.ShortMoney(math.floor(ev.value)))
+            -- a line that's just an unopened box isn't worth anything yet - opening it gets its own line
+            r.value:SetText((ev.hasBox and ev.value < 100) and (GRAY .. "unopened|r") or ns.ShortCoins(math.floor(ev.value)))
             r:Show()
         else
             r.event = nil
@@ -268,18 +270,18 @@ function H.Refresh()
 
     if not rec then
         title:SetText(GOLD .. "Shmoney|r")
-        gphText:SetText(GRAY .. (tiny and "not tracking" or "0g / hour") .. "|r")
+        gphText:SetText(GRAY .. (tiny and "not tracking" or "0" .. ns.GOLD_ICON .. " / hour") .. "|r")
         timeText:SetText(tiny and "" or (GRAY .. "not tracking|r"))
         unitText:SetText(ns.db.settings.autoStart ~= false and "Starts by itself on your first kill, loot or gather." or ("Press " .. GOLD .. "Start|r, then kill, loot or gather."))
         statusText:SetText(GRAY .. "Or pick a farm in the Shmoney window.|r")
         pauseBtn:SetText("Start"); stopBtn:Disable(); resetBtn:Disable()
     else
         stopBtn:Enable(); resetBtn:Enable()
-        title:SetText(GOLD .. "Shmoney|r  " .. WHITE .. rec.farmName .. "|r")
-        gphText:SetText(perHour and (GREEN .. ns.ShortMoney(perHour) .. (tiny and "/h" or " / hour") .. "|r") or (GRAY .. "0g / hour|r"))
+        title:SetText(GOLD .. ns.ShortFarmName(rec.farmName) .. "|r")
+        gphText:SetText(perHour and (GREEN .. ns.ShortCoins(perHour) .. (tiny and "/h" or " / hour") .. "|r") or (GRAY .. "0" .. ns.GOLD_ICON .. " / hour|r"))
         timeText:SetText(ns.FormatDuration(rec.active))
         local units, unitName = ns.Session.Units(rec), ns.Session.UnitName(rec)
-        unitText:SetText("Earned " .. WHITE .. ns.ShortMoney(value) .. "|r" .. GRAY .. "   |   |r" .. units .. " " .. unitName
+        unitText:SetText("Earned " .. WHITE .. ns.ShortCoins(value) .. "|r" .. GRAY .. "   |   |r" .. units .. " " .. unitName
             .. (rec.active >= 60 and (GRAY .. string.format(" (%.0f/h)", ns.Session.PerHour(units, rec)) .. "|r") or ""))
         local free = ns.Session.bagsFree
         if free and free <= ns.Session.BAG_WARN and not rec.paused then
@@ -287,7 +289,7 @@ function H.Refresh()
         elseif rec.paused then statusText:SetText(ORANGE .. "Paused|r - nothing counts until you resume")
         elseif UnitIsAFK and UnitIsAFK("player") then statusText:SetText(ORANGE .. "AFK|r - clock stopped until you're back")
         elseif rec.waiting then statusText:SetText(GOLD .. "Ready|r - the clock starts on your first kill, loot or gather")
-        else statusText:SetText((pred and pred > 0) and (GRAY .. "Expected for this farm: " .. ns.ShortMoney(pred) .. "/h|r") or (GREEN .. "Tracking|r")) end
+        else statusText:SetText((pred and pred > 0) and (GRAY .. "Expected for this farm: " .. ns.ShortCoins(pred) .. "/h|r") or (GREEN .. "Tracking|r")) end
         pauseBtn:SetText(rec.paused and "Resume" or "Pause")
     end
 

@@ -99,7 +99,7 @@ end
 function L.LoginReminder()
     local ok, ready = pcall(L.DedicatedStudyReady)
     if ok and ready then
-        ns.Print("Dedicated Study is ready (2-4 Elemental Essences at max professions, about " .. ns.ShortMoney(L.DedicatedStudyValue()) .. ").")
+        ns.Print("Dedicated Study is ready (2-4 Elemental Essences at max professions, about " .. ns.ShortCoins(L.DedicatedStudyValue()) .. ").")
     end
 end
 

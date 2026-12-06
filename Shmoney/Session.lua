@@ -127,6 +127,54 @@ function S.AutoStart(kind)
     return rec
 end
 
+-- ------------------------------------------------------------------ which farm is this?
+-- An auto-started session doesn't know its farm. Each kill and loot scores the farms in your zone: a farm's
+-- main mob counts most (3), its second mob 2, others 1; loot counts by how big a share of that farm's haul the
+-- item is; a herb or ore gather picks that zone's route at once. The leader (3+ points) becomes the session's
+-- farm, so the expected rate, history and shared codes are right. It can still switch in the first 15 minutes
+-- if another farm clearly pulls ahead; after that it stays put.
+S.DETECT_MIN, S.DETECT_LOCK = 3, 900
+local DETECT_TYPES = { mob = { mob = true, dungeon = true }, dungeon = { mob = true, dungeon = true },
+    fish = { fish = true }, herb = { herb = true }, ore = { ore = true } }
+
+function S.DetectFarm(rec, mobName, itemID, n)
+    if not (rec and rec.auto) or (rec.active or 0) > S.DETECT_LOCK then return end
+    local zone = (GetRealZoneText and GetRealZoneText()) or ""
+    local types = DETECT_TYPES[rec.farmType] or DETECT_TYPES.mob
+    rec.detect = rec.detect or {}
+    local score = rec.detect
+    for _, f in ipairs(ns.Farms()) do
+        if f.zone == zone and types[f.type] then
+            local add = 0
+            if (f.type == "herb" or f.type == "ore") and not mobName and not itemID then add = S.DETECT_MIN end
+            if mobName and f.mobs then
+                for i, m in ipairs(f.mobs) do
+                    if m == mobName then add = add + (i == 1 and 3 or i == 2 and 2 or 1); break end
+                end
+            end
+            if itemID and f.items then
+                local total, mine = 0, 0
+                for _, it in ipairs(f.items) do
+                    if it[3] == 0 then total = total + it[2]; if it[1] == itemID then mine = it[2] end end
+                end
+                if mine > 0 and total > 0 then add = add + 2 * (mine / total) * math.min(n or 1, 5) end
+            end
+            if add > 0 then score[f.id] = (score[f.id] or 0) + add end
+        end
+    end
+    local best, bestScore = nil, 0
+    for id, v in pairs(score) do if v > bestScore or (v == bestScore and best and id < best) then best, bestScore = id, v end end
+    if not best or bestScore < S.DETECT_MIN or best == rec.farm then return end
+    -- already on a farm: only switch when the new one is clearly ahead
+    if rec.farm ~= "custom" and (score[rec.farm] or 0) * 1.5 > bestScore then return end
+    local f = ns.FindFarm(best)
+    if not f then return end
+    rec.farm, rec.farmName, rec.farmType = f.id, f.name, f.type
+    if f.type == "dungeon" and (rec.runs or 0) == 0 and IsInInstance and IsInInstance() then rec.runs = 1 end
+    ns.Print("looks like you're farming " .. f.name .. " - tracking it as that farm.")
+    ns.Refresh()
+end
+
 function S.TogglePause()
     if not S.current then return end
     S.current.paused = not S.current.paused
@@ -156,7 +204,7 @@ function S.Stop(discard)
         while #list > (ns.db.settings.maxSessions or 300) do table.remove(list, 1) end
         rec.code = ns.Export.Encode(rec)
         ns.Print(string.format("saved: %s, %s, %s (%s/h), %d %s (%.0f/h).", rec.farmName, ns.FormatDuration(rec.active),
-            ns.FormatMoney(rec.value), ns.FormatMoney(S.PerHour(rec.value, rec)), S.Units(rec), S.UnitName(rec), S.PerHour(S.Units(rec), rec)))
+            ns.Coins(rec.value), ns.Coins(S.PerHour(rec.value, rec)), S.Units(rec), S.UnitName(rec), S.PerHour(S.Units(rec), rec)))
     end
     if ns.HUD then ns.HUD.Refresh() end
     ns.Refresh()
@@ -208,10 +256,17 @@ local function feedEvent(rec)
 end
 S.FeedEvent = feedEvent
 
+-- A box with known contents (Mithril Bound Trunk, clams...).
+function S.IsBox(id) return ns.FARM_CONTENTS and (ns.FARM_CONTENTS[id] or ns.FARM_CONTENTS[tostring(id)]) and true or false end
+
+-- What an item on a feed line is worth: its own price. A box counts as what it sells for (nearly nothing)
+-- until you open it - then the opening gets its own line with the real contents, not the average.
+function S.FeedItemValue(id) return ns.Prices.Value(id) end
+
 -- Value of one feed line at current prices.
 function S.EventValue(e)
     local v = e.coin or 0
-    for id, n in pairs(e.items) do v = v + ns.PredictValue(id) * n end
+    for id, n in pairs(e.items) do v = v + S.FeedItemValue(id) * n end
     return v
 end
 
@@ -220,9 +275,13 @@ function S.Feed(rec, n)
     local out = {}
     for i, e in ipairs(rec.feed or {}) do
         if i > (n or 10) then break end
-        local best, bestV = nil, -1
-        for id, c in pairs(e.items) do local v = ns.PredictValue(id) * c; if v > bestV then best, bestV = id, v end end
-        out[#out + 1] = { src = e.src, kind = e.kind, value = S.EventValue(e), items = e.items, coin = e.coin, best = best }
+        local best, bestV, hasBox = nil, -1, false
+        for id, c in pairs(e.items) do
+            local v = S.FeedItemValue(id) * c
+            if S.IsBox(id) then hasBox = true; v = math.huge end -- the box is the headline of its line
+            if v > bestV then best, bestV = id, v end
+        end
+        out[#out + 1] = { src = e.src, kind = e.kind, value = S.EventValue(e), items = e.items, coin = e.coin, best = best, hasBox = hasBox }
     end
     return out
 end
@@ -272,7 +331,7 @@ function S.CountKill(rec, guid, name)
     counted[guid] = true
     begin(rec)
     rec.kills = rec.kills + 1
-    if name then rec.mobs[name] = (rec.mobs[name] or 0) + 1 end
+    if name then rec.mobs[name] = (rec.mobs[name] or 0) + 1; S.DetectFarm(rec, name) end
     local zone = (GetSubZoneText and GetSubZoneText()) or ""
     if zone == "" and GetZoneText then zone = GetZoneText() end
     if zone and zone ~= "" then rec.zones[zone] = (rec.zones[zone] or 0) + 1 end
@@ -291,6 +350,7 @@ function S.OnLoot(msg)
     by[id] = (by[id] or 0) + n
     local e = feedEvent(rec)
     e.items[id] = (e.items[id] or 0) + n
+    S.DetectFarm(rec, nil, id, n)
 end
 
 function S.OnMoney(msg)
@@ -308,7 +368,10 @@ function S.OnSpellSucceeded(spellName)
     lastGather.kind, lastGather.t = kind, GetTime()
     if kind == "fish" then return end -- a cast isn't a catch; the catch counts when its loot opens
     local rec = S.current or S.AutoStart(kind)
-    if rec and not rec.paused then rec.gathers[kind] = rec.gathers[kind] + 1; begin(rec) end
+    if rec and not rec.paused then
+        rec.gathers[kind] = rec.gathers[kind] + 1; begin(rec)
+        if kind == "herb" or kind == "ore" then S.DetectFarm(rec) end
+    end
 end
 
 -- Kills without the combat log (Forever forbids it): your target died and you (or your group) had the tag.
@@ -398,9 +461,9 @@ function S.Restore()
     local a = ns.charDB.active
     if a and a.start then
         S.current = a
-        a.paused = true
+        a.paused = false; a.waiting = true -- carries on by itself at your next kill, loot or gather
         if a.feed and a.feed[1] then a.feed[1].open = nil end
-        ns.Print("restored your unfinished session (" .. (a.farmName or "?") .. ") - paused. Resume or stop it in the tracker.")
+        ns.Print("restored your unfinished session (" .. (a.farmName or "?") .. ") - it carries on at your next kill or loot.")
     end
 end
 

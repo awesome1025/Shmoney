@@ -97,8 +97,8 @@ function B.Tooltip(owner)
         local value = ns.Session.Value(rec)
         GameTooltip:AddLine(rec.farmName .. (rec.paused and "  |cffff8020(paused)|r" or ""), 1, 1, 1)
         GameTooltip:AddDoubleLine("Time", ns.FormatDuration(rec.active or 0), 0.8, 0.8, 0.8, 1, 1, 1)
-        GameTooltip:AddDoubleLine("Gold", ns.FormatMoney(value), 0.8, 0.8, 0.8, 1, 1, 1)
-        GameTooltip:AddDoubleLine("Gold/hour", ns.FormatMoney(math.floor(ns.Session.PerHour(value, rec))), 0.8, 0.8, 0.8, 0.25, 1, 0.25)
+        GameTooltip:AddDoubleLine("Gold", ns.Coins(value), 0.8, 0.8, 0.8, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Gold/hour", ns.Coins(math.floor(ns.Session.PerHour(value, rec))), 0.8, 0.8, 0.8, 0.25, 1, 0.25)
     else
         GameTooltip:AddLine("No farm running", 0.7, 0.7, 0.7)
     end

@@ -2,6 +2,7 @@
 -- Informational only: it never moves, targets, loots, buys or sells for you.
 local ADDON, ns = ...
 ns.VERSION = "1.0.0"
+ns.URL = "https://github.com/awesome1025/Shmoney"
 
 local DEFAULT_SETTINGS = {
     priceSource = "auto",            -- auto (TSM -> Auctionator -> vendor) | tsm | auctionator | vendor
@@ -278,7 +279,7 @@ local EVENTS = { "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_LOOT", "CHAT_MSG_MONE
 }
 for _, e in ipairs(EVENTS) do ns.registering = e; f:RegisterEvent(e) end -- a blocked report names the event
 ns.registering = nil
-f:SetScript("OnEvent", function(self, event, ...)
+local function onEvent(self, event, ...)
     if event == "ADDON_LOADED" then
         if ... == ADDON then ns.InitDB(); ns.FlushBlocked(); self:UnregisterEvent("ADDON_LOADED") end
     elseif event == "PLAYER_LOGIN" then
@@ -300,17 +301,19 @@ f:SetScript("OnEvent", function(self, event, ...)
     elseif event == "BAG_UPDATE_DELAYED" then ns.Session.CheckBags(); if ns.HUD and ns.Session.current then ns.HUD.Refresh() end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then ns.Session.OnZoneChange()
     end
-end)
+end
+f:SetScript("OnEvent", function(self, event, ...) ns.Safe(event, onEvent, self, event, ...) end)
 
 local elapsed, targetCheck = 0, 0
 f:SetScript("OnUpdate", function(_, dt)
     elapsed = elapsed + dt
     targetCheck = targetCheck + dt
-    if targetCheck >= 0.2 then targetCheck = 0; ns.Session.CheckTarget() end
+    -- the clock ticks first, and every step is isolated: an error in one can never stop the clock
     if elapsed >= 1 then
         elapsed = elapsed - 1
-        ns.Session.Tick()
-        if ns.HUD and ns.Session.current then ns.HUD.Refresh() end
-        if ns.Minimap then ns.Minimap.Refresh() end
+        ns.Safe("clock", ns.Session.Tick)
+        if ns.HUD and ns.Session.current then ns.Safe("tracker", ns.HUD.Refresh) end
+        if ns.Minimap then ns.Safe("minimap", ns.Minimap.Refresh) end
     end
+    if targetCheck >= 0.2 then targetCheck = 0; ns.Safe("kill check", ns.Session.CheckTarget) end
 end)

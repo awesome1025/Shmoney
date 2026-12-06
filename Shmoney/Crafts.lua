@@ -52,6 +52,60 @@ function C.Evaluate(c)
     }
 end
 
+-- ------------------------------------------------------------------ where to get things
+-- Generated lists: {name, zone, x, y, uiMap, side A/H/N, limited stock}. Pick one you can use (your faction or
+-- neutral), in your current zone if there is one.
+local function mySide() return (UnitFactionGroup and UnitFactionGroup("player") == "Horde") and "H" or "A" end
+function C.PickVendor(list)
+    if not list then return nil end
+    local side, zone, pick = mySide(), (GetRealZoneText and GetRealZoneText()) or "", nil
+    for _, v in ipairs(list) do
+        if v[6] == side or v[6] == "N" then
+            if v[2] == zone then return v end
+            pick = pick or v
+        end
+    end
+    return pick
+end
+-- a vendor/mob entry as a target for ns.Waypoint
+function C.Spot(name, zone, x, y, map)
+    if x and y and map then return { name = name, zone = zone, x = x, y = y, map = map } end
+end
+
+-- Where the recipe comes from: lines of text, plus a spot to put a waypoint on (or nil).
+function C.Source(c)
+    if c.s == 19566 then return { "Use a Salt Shaker (engineers make it, or buy one on the AH)" } end
+    if not c.rec then return { "Any " .. c.p .. " trainer" } end
+    local s = ns.CRAFT_SOURCES and ns.CRAFT_SOURCES[c.rec]
+    if not s then return { C.Name(c.rec) .. " - source unknown" } end
+    local L, spot = {}, nil
+    local v = C.PickVendor(s.v)
+    if v then
+        L[#L + 1] = string.format("Sold by %s, %s %.0f, %.0f%s", v[1], v[2], v[3], v[4], v[7] == 1 and " (limited stock)" or "")
+        spot = C.Spot(v[1], v[2], v[3], v[4], v[5])
+    elseif s.v then
+        L[#L + 1] = "Sold by a " .. (s.v[1][6] == "A" and "Alliance" or "Horde") .. " vendor"
+    end
+    for i, d in ipairs(s.d or {}) do
+        if i > 2 then break end
+        L[#L + 1] = string.format("Drops from %s (%s%%, %s)", d[1], d[2] >= 0.1 and string.format("%.1f", d[2]) or "<0.1", d[3])
+        spot = spot or C.Spot(d[1], d[3], d[4], d[5], d[6])
+    end
+    if s.w then L[#L + 1] = string.format("World drop from level %d-%d mobs", s.w[1], s.w[2]) end
+    if s.q then L[#L + 1] = "Quest reward: " .. s.q end
+    return L, spot
+end
+
+-- Reagents that are cheapest from a vendor, with the vendor to go to: { {id, vendorEntry}, ... }
+function C.VendorMats(c)
+    local out = {}
+    for _, m in ipairs(c.m) do
+        local _, src = C.MatCost(m[1])
+        if src == "vendor" then out[#out + 1] = { m[1], C.PickVendor(ns.CRAFT_MAT_VENDORS and ns.CRAFT_MAT_VENDORS[m[1]]) } end
+    end
+    return out
+end
+
 -- Can this character craft it? (has the profession at the needed skill)
 function C.CanCraft(c)
     local skill = ns.ProfessionSkill(SKILL_NAME[c.p] or c.p)

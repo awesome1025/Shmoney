@@ -1,4 +1,4 @@
-// One-time setup for the ShmoneyWoWAddon Discord: roles, channels, permissions, Community mode,
+// One-time setup for the ShmoneyWoWAddon Discord (kept small on purpose): roles, channels, permissions, Community mode,
 // AutoMod, the rules and download posts, and a never-expiring invite. Safe to run again: anything
 // that already exists (matched by name) is left alone. Nothing is deleted.
 //
@@ -42,9 +42,10 @@ const RULES = [
   "**Rules**",
   "1. Be cool. No harassment or slurs.",
   "2. No gold selling, boosting ads, or RMT. Instant ban.",
-  "3. Bugs go in #bug-reports with your `/shmoney debug` output and a screenshot.",
+  "3. Bugs and questions go in #shmoney-help with your `/shmoney debug` output and a screenshot.",
   "4. Export codes go in #export-codes. They contain no character or account names. If Discord turns a long code into a file, that's fine.",
   "5. Don't post other people's paid guides or private addons.",
+  "6. No exploits, botting, or methods that get people banned. If you're not sure, ask first.",
 ].join("\n");
 const DOWNLOAD = [
   "**Shmoney**: farm finder and gold/hour tracker for WoW Forever.",
@@ -83,7 +84,7 @@ const DOWNLOAD = [
   }
   const INFO = await ensure("INFO", 4, null, { position: 0 });
   const SHM = await ensure("SHMONEY", 4, null, { position: 1 });
-  const FARM = await ensure("FARMING", 4, null, { position: 2 });
+  const FARM = await ensure("GOLD MAKING", 4, null, { position: 2 });
 
   const rules = await ensure("rules", 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Read this first." });
   const modUpdates = await ensure("mod-updates", 0, INFO.id, {
@@ -103,10 +104,11 @@ const DOWNLOAD = [
   await ensure("announcements", community ? 5 : 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Shmoney releases and news." });
   const download = await ensure("download", 0, INFO.id, { permission_overwrites: readOnly(everyone), topic: "Where to get Shmoney and how to install it." });
 
-  await ensure("bug-reports", 0, SHM.id, { topic: "Include /shmoney debug output and a screenshot." });
-  await ensure("suggestions", 15, SHM.id, { topic: "One idea per post." });
+  await ensure("shmoney-help", 0, SHM.id, { topic: "Bugs, questions and ideas for Shmoney. For bugs, include /shmoney debug output and a screenshot." });
   await ensure("export-codes", 0, SHM.id, { topic: "Paste /shmoney export here. No names are in the codes." });
 
+  await ensure("guides", 15, FARM.id, { topic: "One method per post: what you do, what you need, and what it makes.",
+    available_tags: ["Mob farm", "Herbs/Ore", "Fishing", "Dungeon", "Crafting", "Auction House", "Leveling gold", "Max level"].map(name => ({ name })) });
   await ensure("farm-reports", 0, FARM.id, { topic: "Where you farmed, for how long, and what you made per hour." });
   const general = byName("general", 0);
   if (general) { if (general.parent_id !== FARM.id && !DRY) await api("PATCH", `/channels/${general.id}`, { parent_id: FARM.id }); }

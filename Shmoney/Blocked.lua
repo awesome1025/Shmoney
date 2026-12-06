@@ -127,6 +127,7 @@ function ns.Safe(where, fn, ...)
 end
 
 function ns.DebugReport()
+    if ns.Drops then local m, c = ns.Drops.Stats(); ns.Print(string.format("drop data: %d mobs, %d corpses looted", m, c)) end
     local errs = ns.db.errors or {}
     if #errs > 0 then
         ns.Print("errors (newest first):")

@@ -377,12 +377,13 @@ end
 -- Kills without the combat log (Forever forbids it): your target died and you (or your group) had the tag.
 -- Polled from Core a few times a second; each mob counts once.
 function S.CheckTarget()
-    if S.current and S.current.paused then return end
     if not (UnitExists and UnitExists("target") and UnitIsDead and UnitIsDead("target")) then return end
     if (UnitIsPlayer and UnitIsPlayer("target")) or (UnitIsFriend and UnitIsFriend("player", "target")) then return end
     if UnitIsTapDenied and UnitIsTapDenied("target") then return end -- someone else's kill
     local guid = UnitGUID("target")
-    if not isNPC(guid) or counted[guid] then return end
+    if not isNPC(guid) then return end
+    ns.Safe("drops", ns.Drops.Kill, guid, UnitName("target"))
+    if counted[guid] or (S.current and S.current.paused) then return end
     local rec = S.current or S.AutoStart("mob")
     if rec then S.CountKill(rec, guid, UnitName("target")) end
 end
@@ -431,6 +432,7 @@ function S.OnLootOpened()
             end
         end
     end
+    ns.Safe("drops", ns.Drops.OnLootOpened, lootSource)
 end
 
 function S.OnLootClosed()

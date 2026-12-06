@@ -906,6 +906,8 @@ function UI.ShowAbout()
             " ",
             GOLD .. "Help make it better|r",
             "Export your sessions and post the codes. Real runs beat the model.",
+            "Shmoney also counts what each mob drops, so new zones can get",
+            "farms. That stays on your PC unless you export it. No names.",
             " ",
             GOLD .. "Credits|r",
             "World data: vMaNGOS (GPL-2.0). Zone maps: wago.tools.",
@@ -945,7 +947,9 @@ function UI.ShowExport(all)
         sf:SetScrollChild(eb)
         exportFrame.eb = eb
     end
-    local text = #codes > 0 and table.concat(codes, "\n") or "No new sessions to export. (/shmoney export all re-exports everything.)"
+    local drops = ns.Drops.Code()
+    if drops then codes[#codes + 1] = drops end
+    local text = #codes > 0 and table.concat(codes, "\n") or "Nothing to export yet. (/shmoney export all re-exports every session.)"
     exportFrame.eb:SetText(text)
     exportFrame:Show()
     exportFrame.eb:SetFocus(); exportFrame.eb:HighlightText()

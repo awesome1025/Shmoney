@@ -17,6 +17,7 @@ Legacy.lua
 Crafts.lua
 Spec.lua
 Session.lua
+Drops.lua
 Macros.lua
 Export.lua
 Calibrate.lua

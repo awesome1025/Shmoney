@@ -74,7 +74,14 @@ UnitName = function(u) if u == "target" and W.target then return W.target.name e
 GetItemCount = function(id) return (W.bags or {})[id] or 0 end
 C_Container = { GetContainerNumFreeSlots = function(bag) local b = (W.bagFree or {})[bag]; if b then return b[1], b[2] end return 0, 0 end }
 GetNumLootItems = function() return #(W.lootSources or {}) end
-GetLootSourceInfo = function(slot) return (W.lootSources or {})[slot], 1 end
+-- W.lootSources[slot] = guid, or { guid, qty, guid2, qty2 }; W.lootSlots[slot] = { link = ..., coin = "2 Silver" }
+GetLootSourceInfo = function(slot) local s = (W.lootSources or {})[slot]; if type(s) == "table" then return table.unpack(s) end return s, 1 end
+GetLootSlotLink = function(slot) local s = (W.lootSlots or {})[slot]; return s and s.link end
+GetLootSlotType = function(slot) local s = (W.lootSlots or {})[slot]; return s and s.coin and 2 or 1 end
+GetLootSlotInfo = function(slot) local s = (W.lootSlots or {})[slot]; return "icon", s and s.coin or "Item", 1 end
+C_Map = C_Map or {}
+C_Map.GetBestMapForUnit = function() return W.mapID end
+C_Map.GetPlayerMapPosition = function() if W.pos then return { GetXY = function() return W.pos[1], W.pos[2] end } end end
 UnitIsAFK = function() return W.afk end
 UnitFactionGroup = function() return "Alliance" end
 IsInInstance = function() return W.inInstance end

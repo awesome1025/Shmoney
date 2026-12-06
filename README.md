@@ -28,7 +28,7 @@ The setup window opens the first time. Set your **legacy perk ranks** there, bec
 | Take a break | Go AFK and the clock stops until you're back. **Pause** works too |
 | See past sessions | **History** tab: every session with time, earnings and gold per hour, plus your best and average on each farm |
 | Check crafts | **Crafting** tab: profit per craft at current prices |
-| Share results | `/shmoney export`, then copy and paste the code. Codes contain no character, realm or account names |
+| Share results | `/shmoney export`, then copy and paste the code. Codes contain no character, realm or account names. The last code is Shmoney's drop counts (see below) |
 
 **Other commands:** `/shmoney setup`, `pause`, `stop`, `hud`, `minimap`, `autostart on|off`, `price auto|tsm|auctionator|vendor`, `patience quick|normal|patient`, `legacy <perk> <rank>`, `status`. Type `/shmoney help` for the full list.
 
@@ -95,6 +95,12 @@ node tools/gen_farms.js          # writes Shmoney/Data_Farms.lua
 1. Paste the codes into a text file. A whole Discord thread export works.
 2. Run `node tools/ingest_sessions.js codes.txt`. Measured rates go to `data/measured.json`.
 3. Run `node tools/gen_farms.js` again. Farms with real data show a **Community** line.
+
+### Drop data
+
+Shmoney counts what every mob you kill or loot drops: corpses looted, items, coin, skinning, and a rough map spot. Herb, ore and fishing nodes are counted the same way. It runs in the background whether or not you're tracking a session, and it stays on your PC. It only leaves if you export it. The code (`SHD1:`) holds mob and item ids, counts and map cells, plus a random install id so a repeat send replaces the earlier one.
+
+To use it, run `node tools/ingest_drops.js codes.txt`. Merged drop rates go to `data/drops_community.json`. This is how farms in new zones get built from real play.
 
 ### Note for addon authors
 

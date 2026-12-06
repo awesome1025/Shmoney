@@ -421,6 +421,36 @@ W.Tick(1)
 check("a farm you picked yourself is never changed", ns.Session.current.farm == "mob:blasted-lands:black-slayer")
 ns.Session.Stop(true); W.target = nil; W.realZone = nil
 
+print("Drop data")
+ns.db.drops = nil
+W.mapID, W.pos = 1448, { 0.412, 0.553 }
+local rogue = "Creature-0-1-1-1-7106-0000AA01"
+W.target = { guid = rogue, name = "Jadefire Rogue", dead = true }
+W.Tick(1)
+local d = ns.Drops.DB()
+check("a kill is counted per mob id with its name", d.npc[7106] and d.npc[7106].k == 1 and d.npc[7106].n == "Jadefire Rogue")
+check("and where it died (map and a 2% cell)", d.npc[7106].m[1448] == 1 and d.npc[7106].g["1448:20:27"] == 1)
+W.lootSources = { rogue, rogue }
+W.lootSlots = { { link = "|cffffffff|Hitem:7080::::|h[Essence of Water]|h|r" }, { coin = "2 Silver\n5 Copper" } }
+W.Fire("LOOT_OPENED"); W.Fire("LOOT_CLOSED")
+check("its loot: items, corpses with the item, coin", d.npc[7106].l == 1 and d.npc[7106].i[7080] == 1 and d.npc[7106].p[7080] == 1 and d.npc[7106].c == 205,
+    d.npc[7106].c)
+W.Fire("LOOT_OPENED"); W.Fire("LOOT_CLOSED")
+check("opening the same corpse again doesn't count twice", d.npc[7106].l == 1 and d.npc[7106].k == 1 and d.npc[7106].i[7080] == 1)
+local a, b = "Creature-0-1-1-1-7106-0000AA02", "Creature-0-1-1-1-7105-0000AA03"
+W.target = nil
+W.lootSources = { { a, 2, b, 1 }, { a, 150, b, 40 } }
+W.lootSlots = { { link = "|cffffffff|Hitem:7080::::|h[Essence of Water]|h|r" }, { coin = "1 Silver\n90 Copper" } }
+W.Fire("LOOT_OPENED"); W.Fire("LOOT_CLOSED")
+check("AoE loot is split by corpse", d.npc[7106].l == 2 and d.npc[7106].i[7080] == 3 and d.npc[7106].c == 355 and d.npc[7105].l == 1 and d.npc[7105].i[7080] == 1 and d.npc[7105].c == 40,
+    d.npc[7106].c .. " " .. tostring(d.npc[7105] and d.npc[7105].c))
+check("a corpse you looted but never targeted still counts as a kill", d.npc[7105].k == 1)
+local code = ns.Drops.Code()
+local body = code and ns.Export.Unbase64(code:sub(6))
+check("drop data exports as its own code, no names but the mobs'", code and code:sub(1, 5) == "SHD1:" and body:find('"7106"') and body:find('"id":"') and not body:find("Tester"), body and body:sub(1, 80))
+W.lootSources, W.lootSlots, W.mapID, W.pos = nil, nil, nil, nil
+ns.Session.Stop(true)
+
 print("Money and names")
 check("coins: full form has gold, silver and copper icons", ns.Coins(12345):find("GoldIcon") and ns.Coins(12345):find("CopperIcon") and ns.Coins(12345):sub(1, 1) == "1")
 check("coins: 1.6g shows as 1 gold 60 silver", ns.ShortCoins(16000):match("^1|T.-GoldIcon.-|t 60|T.-SilverIcon") ~= nil, ns.ShortCoins(16000))

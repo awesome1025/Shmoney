@@ -3,6 +3,7 @@
 local ADDON, ns = ...
 ns.VERSION = "1.0.0"
 ns.URL = "https://github.com/awesome1025/Shmoney"
+ns.DISCORD = "https://discord.gg/gGTABbGSVj"
 
 local DEFAULT_SETTINGS = {
     priceSource = "auto",            -- auto (TSM -> Auctionator -> vendor) | tsm | auctionator | vendor

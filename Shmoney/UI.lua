@@ -889,7 +889,7 @@ local aboutFrame
 function UI.ShowAbout()
     if not aboutFrame then
         local f = CreateFrame("Frame", "ShmoneyAbout", UIParent, "BasicFrameTemplateWithInset")
-        f:SetSize(400, 344); f:SetPoint("CENTER", 0, 40); f:SetFrameStrata("DIALOG")
+        f:SetSize(400, 370); f:SetPoint("CENTER", 0, 40); f:SetFrameStrata("DIALOG")
         f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
         f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
         tinsert(UISpecialFrames, "ShmoneyAbout")
@@ -926,6 +926,7 @@ function UI.ShowAbout()
             link:SetScript("OnEscapePressed", link.ClearFocus)
             local hint = Label(f, "Ctrl+C", "GameFontDisableSmall"); hint:SetPoint("LEFT", link, "RIGHT", 6, 0)
         end
+        copyBox("Updates", ns.CURSEFORGE, 68)
         copyBox("Discord", ns.DISCORD, 42)
         copyBox("GitHub", ns.URL, 16)
         aboutFrame = f

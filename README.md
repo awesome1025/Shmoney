@@ -12,6 +12,10 @@ Questions, bugs and farm reports: [Shmoney Discord](https://discord.gg/gGTABbGSV
 
 ## Install
 
+**Easiest:** install it from [CurseForge](https://www.curseforge.com/wow/addons/shmoney-gold-farm-finder-tracker) (or search "Shmoney" in the CurseForge app or WowUp).
+
+By hand:
+
 1. Download `Shmoney-<version>.zip` from the [Releases](../../releases) page (or the zip you were sent).
 2. Unzip it into `World of Warcraft\_forever_\Interface\AddOns\`, so you end up with `...\AddOns\Shmoney\Shmoney.toc`.
 3. Restart the game (not just `/reload`), then type `/shmoney` or `/shm`.

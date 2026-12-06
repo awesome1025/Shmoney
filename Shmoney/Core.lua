@@ -4,6 +4,7 @@ local ADDON, ns = ...
 ns.VERSION = "1.0.0"
 ns.URL = "https://github.com/awesome1025/Shmoney"
 ns.DISCORD = "https://discord.gg/gGTABbGSVj"
+ns.CURSEFORGE = "https://www.curseforge.com/wow/addons/shmoney-gold-farm-finder-tracker"
 
 local DEFAULT_SETTINGS = {
     priceSource = "auto",            -- auto (TSM -> Auctionator -> vendor) | tsm | auctionator | vendor

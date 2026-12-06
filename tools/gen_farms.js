@@ -98,7 +98,17 @@ function mobFarms() {
   for (const r of res) {
     const mix = {}; for (const [s, k] of r.sel) mix[s.v.name] = (mix[s.v.name] || 0) + k;
     const main = Object.entries(mix).sort((a, b) => b[1] - a[1])[0]; if (!main) continue;
-    const loc = M.locate(r.c.map, r.c.x, r.c.y); if (!loc) continue;
+    // zone by majority of the camp's own kills (a camp centre on a zone border can fall in the neighbour),
+    // placed at the busiest spawn in that zone
+    const votes = {}, best = {};
+    for (const [s, k] of r.sel) {
+      const l = M.locate(s.map, s.x, s.y); if (!l) continue;
+      votes[l.zone] = (votes[l.zone] || 0) + k;
+      if (!best[l.zone] || k > best[l.zone].k) best[l.zone] = { k, l };
+    }
+    const zone = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]; if (!zone) continue;
+    const centre = M.locate(r.c.map, r.c.x, r.c.y);
+    const loc = centre && centre.zone === zone[0] ? centre : best[zone[0]].l;
     const key = loc.zone + "|" + main[0];
     if (seen.has(key) || picked.some(p => p.r.c.map === r.c.map && Math.hypot(p.r.c.x - r.c.x, p.r.c.y - r.c.y) < 300)) continue;
     const lvl = Math.max(...r.sel.map(([s]) => s.v.lvlMax)); const br = Math.floor(lvl / 10);
@@ -107,7 +117,7 @@ function mobFarms() {
     seen.add(key); perBracket[br] = (perBracket[br] || 0) + 1;
     picked.push({ r, mix, loc });
   }
-  return picked.map(({ r, mix, loc }) => {
+  return nameAndMerge(picked.map(({ r, mix, loc }) => {
     const counts = {}; let coin = 0, fv = 0; const lv = [];
     for (const [s, k] of r.sel) {
       coin += k * s.v.coin; if (s.v.forever) fv += k; lv.push(s.v.lvlMin, s.v.lvlMax);
@@ -125,8 +135,74 @@ function mobFarms() {
       coinPH: Math.round(coin), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
       skinning: skin, forever: r.kills ? Math.round(100 * fv / r.kills) : 0, predGPH: Math.round(r.gph + 0),
       layers: layerScale(greedy), req: skin ? { skinning: skinReq(lvMax) } : undefined,
+      _w: { map: r.c.map, x: r.c.x, y: r.c.y },
     };
-  });
+  }));
+}
+
+// Name a mob farm after what pays: one item that's most of the gold ("Essence of Water"), two that are
+// ("Vulture Gizzard & Basilisk Brain"), or a place when it's a mix ("Northwest Blasted Lands mix").
+// Then merge camps that are the same farm: same zone, same main loot, within ~900 yards. The best camp keeps
+// its id and numbers; the others become extra waypoints and their ids become aliases (old sessions still match).
+const MERGE_YARDS = 900;
+function direction(x, y) {
+  const ns = y < 38 ? "North" : y > 62 ? "South" : "", ew = x < 38 ? "west" : x > 62 ? "east" : "";
+  if (ns && ew) return ns + ew;
+  if (ns) return ns;
+  if (ew) return ew[0].toUpperCase() + ew.slice(1);
+  return "Central";
+}
+function nameAndMerge(farms) {
+  for (const f of farms) {
+    const steady = f.items.filter(i => !i.rare).sort((a, b) => b.value - a.value);
+    const total = f.coinPH + f.otherPH + steady.reduce((t, i) => t + i.value, 0);
+    const share = i => (steady[i] ? steady[i].value / total : 0);
+    const nm = i => M.items[steady[i].id].name;
+    // one item only when it clearly carries the farm; two when together they're nearly all of it
+    if (share(0) >= 0.55) f._key = [steady[0].id];
+    else if (share(0) + share(1) >= 0.75 && share(1) >= 0.2) f._key = [steady[0].id, steady[1].id];
+    else if (f.coinPH / total >= 0.5) f._key = ["coin"];
+    else f._key = ["mix"];
+    f._top = steady[0] ? nm(0) : null;
+    f.name = f._key[0] === "mix" ? direction(f.x, f.y) + " " + f.zone + " mix"
+      : f._key[0] === "coin" ? direction(f.x, f.y) + " " + f.zone + " coin farm"
+      : f._key.map((_, i) => nm(i)).join(" & ");
+  }
+  farms.sort((a, b) => b.predGPH - a.predGPH);
+  const kept = [];
+  for (const f of farms) {
+    const same = kept.find(k => k.zone === f.zone && k._w.map === f._w.map && k._key.join() === f._key.join()
+      && Math.hypot(k._w.x - f._w.x, k._w.y - f._w.y) <= MERGE_YARDS);
+    if (same) {
+      same.spots = same.spots || [[same.x, same.y]];
+      if (same.spots.length < 4) same.spots.push([f.x, f.y]);
+      for (const m of f.mobs) if (!same.mobs.includes(m) && same.mobs.length < 8) same.mobs.push(m);
+      (same.aliases = same.aliases || []).push(f.id);
+      same.lvlMin = Math.min(same.lvlMin, f.lvlMin); same.lvlMax = Math.max(same.lvlMax, f.lvlMax);
+      continue;
+    }
+    kept.push(f);
+  }
+  // two different farms with the same name in a zone: say which part of the zone
+  const count = {}; for (const f of kept) count[f.zone + "|" + f.name] = (count[f.zone + "|" + f.name] || 0) + 1;
+  // (a mix says what it pays best in; a named farm says where)
+  for (const f of kept) if (count[f.zone + "|" + f.name] > 1) {
+    if (/ mix$| coin farm$/.test(f.name)) { if (f._top) f.name += " - " + f._top; }
+    else f.name += " - " + direction(f.x, f.y).toLowerCase();
+  }
+  // still the same name (two separate camps of the same mix): tell them apart by which side of each other they sit
+  const again = {}; for (const f of kept) again[f.zone + "|" + f.name] = (again[f.zone + "|" + f.name] || 0) + 1;
+  const groups = {};
+  for (const f of kept) { const k = f.zone + "|" + f.name; if (again[k] > 1) (groups[k] = groups[k] || []).push(f); }
+  for (const g of Object.values(groups)) {
+    const xs = g.map(f => f._w ? f._w.x : 0), ys = g.map(f => f._w ? f._w.y : 0);
+    const byX = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+    g.sort((a, b) => byX ? (a._w.x - b._w.x) : (a._w.y - b._w.y));
+    const labels = g.length === 2 ? (byX ? ["west", "east"] : ["north", "south"]) : g.map((_, i) => "camp " + (i + 1));
+    g.forEach((f, i) => { f.name = f.name.replace(/ - [^-]+$/, "") + " - " + labels[i]; });
+  }
+  for (const f of kept) { delete f._key; delete f._w; delete f._top; }
+  return kept;
 }
 
 // ---------------------------------------------------------------------------------- herb & ore routes
@@ -200,7 +276,7 @@ function fishFarms() {
     const gph = il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
     const zone = a.zone_id && area[a.zone_id] ? area[a.zone_id].name : a.name;
     const fz = fishSkill(+entry);
-    out.push({ id: "fish:" + slug(a.name), type: "fish", name: "Fishing: " + a.name + (zone !== a.name ? " (" + zone + ")" : ""), zone,
+    out.push({ id: "fish:" + slug(a.name), type: "fish", name: "Fishing: " + a.name, zone,
       req: fz != null ? { fishing: fz, fishingClean: Math.min(fz + 95, 425) } : undefined,
       mobs: [], perHour: CATCH_PH, unit: "catches", coinPH: 0, otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept, predGPH: Math.round(gph) });
   }
@@ -229,7 +305,7 @@ function fishFarms() {
     const il = itemList(counts, PH, 6);
     const gph = il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
     if (gph <= 0) continue;
-    out.push({ id: "fish:" + slug(p.name) + ":" + slug(p.zone), type: "fish", name: p.name + (/Wreckage/.test(p.name) ? " - trunks" : "") + " (" + p.zone + ")", zone: p.zone, mobs: [p.n + " pools"], spots: p.n <= 12 ? p.spots : undefined,
+    out.push({ id: "fish:" + slug(p.name) + ":" + slug(p.zone), type: "fish", name: p.name + (/Wreckage/.test(p.name) ? " - trunks" : ""), zone: p.zone, mobs: [p.n + " pools"], spots: p.n <= 12 ? p.spots : undefined,
       x: p.n <= 12 ? p.spots[0][0] : undefined, y: p.n <= 12 ? p.spots[0][1] : undefined,
       layers: layerScale(rateL), req: fz != null ? { fishing: fz, fishingClean: Math.min(fz + 95, 425) } : undefined,
       respawnMin: Math.round(avgRespawn / 60), castsPerPool: p.catches,
@@ -241,6 +317,12 @@ function fishFarms() {
 
 // ---------------------------------------------------------------------------------- solo dungeon routes
 // Hand-written routes (tools/farmgen/solo_routes.json), priced from exactly the mobs each route kills or pickpockets.
+const NICK = { "Blackrock Depths": "BRD", "Dire Maul": "DM", "Zul'Farrak": "ZF", "Maraudon": "Mara", "Uldaman": "Ulda",
+  "Razorfen Downs": "RFD", "Razorfen Kraul": "RFK", "Scarlet Monastery": "SM", "Stratholme": "Strat", "Scholomance": "Scholo",
+  "The Temple of Atal'Hakkar": "ST", "Shadowfang Keep": "SFK", "Wailing Caverns": "WC", "Gnomeregan": "Gnomer", "Blackfathom Deeps": "BFD",
+  "The Stockade": "Stocks", "Ragefire Chasm": "RFC", "The Deadmines": "Deadmines" };
+// Undermine Reals drop from level 55+ dungeon bosses (once per boss per day); routes there say they aren't counted
+const REALS_DUNGEONS = new Set(["Blackrock Depths", "Dire Maul", "Stratholme", "Scholomance", "Blackrock Spire", "The Temple of Atal'Hakkar", "Sunken Temple"]);
 const RUNS_CAP = 5; // WoW Forever: 5 instance entries per hour
 function soloRoutes() {
   const spec = JSON.parse(fs.readFileSync(path.join(__dirname, "farmgen", "solo_routes.json"), "utf8"));
@@ -272,7 +354,7 @@ function soloRoutes() {
     out.push({ id: "dungeon:" + r.id, type: "dungeon", name: r.name, zone: r.dungeon, instanceMap: r.map || undefined,
       lvlMin: r.minLevel, lvlMax: Math.max(lvlMax, r.minLevel), classes: r.classes, profession: r.profession,
       mobs: [(kills ? kills + " kills" : "") + (picks ? (kills ? ", " : "") + picks + " pickpockets" : "") || "no classic data"],
-      steps: r.steps, warning: r.warning, reportedGPH: r.reported, reportedText: r.reportedText, source: r.source, requires: r.requires,
+      steps: r.steps, warning: [r.warning, REALS_DUNGEONS.has(r.dungeon) ? "Undermine Reals from the bosses aren't counted (once per boss per day)." : null].filter(Boolean).join(" ") || undefined, reportedGPH: r.reported, reportedText: r.reportedText, source: r.source, requires: r.requires,
       runMinutes: r.runMinutes, perHour: r1(runsPH), unit: "runs",
       coinPH: Math.round(coin * runsPH), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
       predPerRun: Math.round(perRun), predGPH: Math.round(perRun * runsPH), killsPerRun: kills });
@@ -303,8 +385,8 @@ function lowLevelClears() {
     const il = itemList(counts, runsPH, 8);
     const all = itemList(counts, 1, 99);
     const perRun = coin + all.kept.reduce((t, x) => t + (x.rare ? 0 : x.value), 0) + all.other;
-    out.push({ id: "dungeon:clear-" + slug(m.map_name), type: "dungeon", name: m.map_name + ": full clear at 60", zone: m.map_name, instanceMap: m.entry,
-      lvlMin: 60, lvlMax: lmax, mobs: [kills + " kills"], lowLevel: true,
+    out.push({ id: "dungeon:clear-" + slug(m.map_name), type: "dungeon", name: "Solo " + (NICK[m.map_name] || m.map_name) + " full clear", zone: m.map_name, instanceMap: m.entry,
+      lvlMin: 60, lvlMax: 60, mobs: [kills + " kills"], lowLevel: true,
       reportedGPH: LOW_REPORTED[m.map_name], warning: LOW_NOTES[m.map_name],
       requires: ["Any level 60 (mobs " + lmin + "-" + lmax + "). AoE classes clear it fastest."],
       steps: ["Clear everything, loot it all, vendor greys and the boss gear.", "Reset outside. Forever allows 5 entries per hour."],

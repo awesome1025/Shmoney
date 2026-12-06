@@ -63,8 +63,18 @@ end
 local byID
 function ns.Farms() return ns.FARMS or {} end
 function ns.FindFarm(id)
-    if not byID then byID = {}; for _, f in ipairs(ns.Farms()) do byID[f.id] = f end end
+    if not byID then
+        byID = {}
+        -- merged camps keep their old ids as aliases so older sessions still find their farm
+        for _, f in ipairs(ns.Farms()) do for _, a in ipairs(f.aliases or {}) do byID[a] = byID[a] or f end end
+        for _, f in ipairs(ns.Farms()) do byID[f.id] = f end
+    end
     return byID[id]
+end
+-- The farm's current name (names change between versions; sessions keep the one they were saved with).
+function ns.FarmName(rec)
+    local f = rec and rec.farm and ns.FindFarm(rec.farm)
+    return f and f.name or (rec and rec.farmName) or "?"
 end
 
 -- Live prediction in copper per hour (per run for dungeons), repriced with your current prices.

@@ -476,8 +476,8 @@ local function historyRows()
     local out, list = {}, ns.db.sessions
     for i = #list, 1, -1 do
         local r = list[i]
-        if q == "" or (r.farmName or ""):lower():find(q, 1, true) then
-            out[#out + 1] = { item = r, cells = { date("%m-%d %H:%M", r.start or 0), ns.ShortFarmName(r.farmName), ns.FormatDuration(r.active or 0),
+        if q == "" or ns.FarmName(r):lower():find(q, 1, true) then
+            out[#out + 1] = { item = r, cells = { date("%m-%d %H:%M", r.start or 0), ns.ShortFarmName(ns.FarmName(r)), ns.FormatDuration(r.active or 0),
                 money(r.value), GREEN .. money(sessionGPH(r)) .. "|r",
                 string.format("%.0f %s", ns.Session.PerHour(ns.Session.Units(r), r), ns.Session.UnitName(r)) } }
         end
@@ -538,7 +538,7 @@ local function fillHistoryCard(r)
         return
     end
     k.start:SetEnabled(ns.FindFarm(r.farm) ~= nil); k.del:Enable()
-    k.title:SetText(r.farmName or "?")
+    k.title:SetText(ns.FarmName(r))
     k.sub:SetText(date("%A %b %d, %H:%M", r.start or 0) .. "  -  " .. ns.Spec.Label(r))
     k.big:SetText(GREEN .. money(sessionGPH(r)) .. "/h|r")
     k.bigNote:SetText("over " .. ns.FormatDuration(r.active or 0))

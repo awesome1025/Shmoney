@@ -180,7 +180,8 @@ check("routes have steps and classes", rogue and #rogue.steps >= 3 and rogue.cla
 check("rogue-only route hidden for a mage", not ns.FitsPlayer(rogue))
 check("Maraudon route fits a level 60 mage", ns.FitsPlayer(mara))
 check("routes are priced per hour, max 5 runs", (mara.perHour or 9) <= 5 and ns.FarmPrediction(mara) > 0)
-check("full clears only for low-level dungeons", (function() for _, f in ipairs(ns.Farms()) do if f.lowLevel and (f.lvlMax or 99) > 50 then return false end end return true end)())
+check("full clears only for low-level dungeons, done at 60", (function() for _, f in ipairs(ns.Farms()) do if f.lowLevel then
+    local hi = tonumber((f.requires[1] or ""):match("mobs %d+%-(%d+)")); if f.lvlMin ~= 60 or not hi or hi > 50 then return false end end end return true end)())
 check("reported range is the headline for researched routes", rogue.reportedGPH and ns.FarmPrediction(rogue) == 500000 and ns.FarmPrediction(rogue, "model") > 0,
     tostring(ns.FarmPrediction(rogue)))
 local wreck; for _, f in ipairs(ns.Farms()) do if f.name:find("Wreckage") then wreck = f; break end end
@@ -406,7 +407,8 @@ W.target = { guid = "Creature-0-1-1-1-5988-77", name = "Scorpok Stinger", dead =
 W.Tick(1)
 check("killing a farm's main mob picks that farm", ns.Session.current and ns.Session.current.farm == "mob:blasted-lands:scorpok-stinger",
     ns.Session.current and ns.Session.current.farm)
-check("the tracker title uses the short name", ns.ShortFarmName(ns.Session.current.farmName) == "Scorpok Stinger")
+check("the tracker shows what the farm is, not a mob", ns.FarmName(ns.Session.current) == "North Blasted Lands mix", ns.FarmName(ns.Session.current))
+check("a merged camp's old id still finds its farm", ns.FindFarm("mob:blasted-lands:ashmane-boar") ~= nil)
 ns.Session.Stop(true); W.target = nil
 W.realZone = "Feralas"
 ns.Session.OnSpellSucceeded("Herb Gathering")
@@ -424,8 +426,8 @@ check("coins: full form has gold, silver and copper icons", ns.Coins(12345):find
 check("coins: 1.6g shows as 1 gold 60 silver", ns.ShortCoins(16000):match("^1|T.-GoldIcon.-|t 60|T.-SilverIcon") ~= nil, ns.ShortCoins(16000))
 check("coins: 100g+ shows gold only", not ns.ShortCoins(1234567):find("Silver"), ns.ShortCoins(1234567))
 check("coins: under 1g shows silver only", ns.ShortCoins(5234):match("^52|T.-SilverIcon.-|t$") ~= nil, ns.ShortCoins(5234))
-check("short farm names drop the zone and second mob", ns.ShortFarmName("Stonescale Eel Swarm (Feralas)") == "Stonescale Eel Swarm"
-    and ns.ShortFarmName("Scorpok Stinger & Black Slayer") == "Scorpok Stinger" and ns.ShortFarmName("Farming in Felwood") == "Farming in Felwood")
+check("short farm names drop the zone but keep two-item names", ns.ShortFarmName("Stonescale Eel Swarm (Feralas)") == "Stonescale Eel Swarm"
+    and ns.ShortFarmName("Spider's Silk & Poisoned Spider Fang") == "Spider's Silk & Poisoned Spider Fang" and ns.ShortFarmName("Farming in Felwood") == "Farming in Felwood")
 check("dungeons use their nicknames", ns.ShortFarmName("Zul'Farrak: full clear at 60") == "ZF: full clear" and ns.ShortFarmName("Dire Maul North: Hunter tribute run") == "DM North: Hunter tribute run"
     and ns.ShortFarmName("Fishing: Stratholme (Eastern Plaguelands)") == "Fishing: Stratholme", ns.ShortFarmName("Zul'Farrak: full clear at 60"))
 

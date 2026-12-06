@@ -463,7 +463,7 @@ function S.Restore()
         S.current = a
         a.paused = false; a.waiting = true -- carries on by itself at your next kill, loot or gather
         if a.feed and a.feed[1] then a.feed[1].open = nil end
-        ns.Print("restored your unfinished session (" .. (a.farmName or "?") .. ") - it carries on at your next kill or loot.")
+        ns.Print("restored your unfinished session (" .. ns.FarmName(a) .. ") - it carries on at your next kill or loot.")
     end
 end
 

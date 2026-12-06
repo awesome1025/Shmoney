@@ -159,11 +159,11 @@ local DUNGEON_NICK = {
     ["Gnomeregan"] = "Gnomer", ["Blackfathom Deeps"] = "BFD", ["The Stockade"] = "Stocks", ["Ragefire Chasm"] = "RFC",
 }
 -- Short names for lists and the tracker; the full name stays on the farm card and in tooltips.
--- "Scorpok Stinger & Black Slayer" -> "Scorpok Stinger", "Stonescale Eel Swarm (Feralas)" -> "Stonescale Eel Swarm",
+-- "Stonescale Eel Swarm (Feralas)" -> "Stonescale Eel Swarm",
 -- "Zul'Farrak: full clear at 60" -> "ZF: full clear", "Dire Maul North: Hunter tribute run" -> "DM North: Hunter tribute run".
 function ns.ShortFarmName(name)
     if not name then return "?" end
-    local s = name:gsub("%s*%b()%s*$", ""):gsub("%s+&%s.*$", ""):gsub(" at 60$", "")
+    local s = name:gsub("%s*%b()%s*$", ""):gsub(" at 60$", "")
     for full, nick in pairs(DUNGEON_NICK) do
         if s:sub(1, #full) == full and (s:sub(#full + 1, #full + 1) == ":" or s:sub(#full + 1, #full + 1) == " ") then
             s = nick .. s:sub(#full + 1); break

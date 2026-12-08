@@ -96,6 +96,11 @@ function P.Liquidity(itemID)
 end
 
 -- Value of one unit to the player in copper (integer), plus a source label.
+-- Items with no market or vendor price that still pay out when you turn them in (copper each).
+ns.TURN_IN = ns.TURN_IN or {
+    [19807] = 85, -- Speckled Tastyfish: 20 buy a Hefty Sack of Coins (~17s) at the Fishing Extravaganza
+}
+
 function P.Value(itemID)
     if not itemID then return 0, "none" end
     local now = P.env.now()
@@ -116,6 +121,8 @@ function P.Value(itemID)
             if net > v then v, src = net, (f < 0.99 and (msrc .. ", slow seller ~" .. math.floor(days + 0.5) .. "d/sale") or msrc) end
         end
     end
+    local turnIn = ns.TURN_IN[itemID]
+    if turnIn and turnIn > v then v, src = turnIn, "turn-in" end
     v = math.floor(v)
     -- don't cache an unknown vendor price for long: the item may just not be loaded yet
     cache[itemID] = { v = v, src = src, t = (sell == nil and v == 0) and (now - CACHE_SECS + 5) or now }

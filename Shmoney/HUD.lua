@@ -175,7 +175,7 @@ local function build()
     footer:SetHeight(22); footer:SetPoint("BOTTOMLEFT", 10, 8); footer:SetPoint("BOTTOMRIGHT", -10, 8)
     pauseBtn = footButton(footer, "Pause", function()
         if not ns.Session.current then return "Start tracking whatever you farm here (or pick a farm in the Shmoney window)" end
-        return ns.Session.current.paused and "Count loot and time again" or "Stop counting until you resume (AFK, bank, flying)"
+        return ns.Session.current.paused and "Count loot and time again" or "Stop counting until you press Resume (bank, flying, breaks). Going AFK stops the clock by itself."
     end, function()
         ns.Breadcrumb("clicked tracker " .. (ns.Session.current and "Pause" or "Start"))
         if ns.Session.current then ns.Session.TogglePause() else ns.Session.Start(nil) end
@@ -205,8 +205,9 @@ function H.Tooltip(owner)
     GameTooltip:AddDoubleLine("If you vendored everything", money(b.floor + rec.coin) .. "  (" .. ns.ShortCoins(math.floor(ns.Session.PerHour(b.floor + rec.coin, rec))) .. "/h)", 1, 1, 1, 1, 1, 1)
     GameTooltip:AddDoubleLine(ns.Session.UnitName(rec):gsub("^%l", string.upper), tostring(ns.Session.Units(rec)), 1, 1, 1, 1, 1, 1)
     local f = ns.FindFarm(rec.farm)
-    local pred = f and ns.FarmPrediction(f)
-    if pred and pred > 0 then GameTooltip:AddDoubleLine("Expected for this farm", money(pred) .. "/h", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
+    local lo, hi = nil, nil
+    if f then lo, hi = ns.FarmRange(f) end
+    if lo then GameTooltip:AddDoubleLine("Expected for this farm", ns.RangeText(lo, hi, money) .. "/h", 0.6, 0.6, 0.6, 0.6, 0.6, 0.6) end
     local top = {}
     for _, it in ipairs(ns.Session.TopItems(rec, 5)) do top[#top + 1] = it end
     if #top > 0 then GameTooltip:AddLine(" ") ; GameTooltip:AddLine("Most valuable so far", 1, 0.82, 0) end
@@ -286,10 +287,10 @@ function H.Refresh()
         local free = ns.Session.bagsFree
         if free and free <= ns.Session.BAG_WARN and not rec.paused then
             statusText:SetText("|cffff4040" .. (free == 0 and "Bags full|r - loot is being left behind" or ("Bags almost full|r - " .. free .. " free")))
-        elseif rec.paused then statusText:SetText(ORANGE .. "Paused|r - nothing counts until you resume")
-        elseif UnitIsAFK and UnitIsAFK("player") then statusText:SetText(ORANGE .. "AFK|r - clock stopped until you're back")
+        elseif rec.paused then statusText:SetText(ORANGE .. "Paused|r - stays paused until you press Resume")
+        elseif rec.afk then statusText:SetText(ORANGE .. "AFK|r - carries on when you're back")
         elseif rec.waiting then statusText:SetText(GOLD .. "Ready|r - the clock starts on your first kill, loot or gather")
-        else statusText:SetText((pred and pred > 0) and (GRAY .. "Expected for this farm: " .. ns.ShortCoins(pred) .. "/h|r") or (GREEN .. "Tracking|r")) end
+        else statusText:SetText((pred and pred > 0) and (GRAY .. "Expected for this farm: " .. ns.RangeText(ns.FarmRange(f)) .. "/h|r") or (GREEN .. "Tracking|r")) end
         pauseBtn:SetText(rec.paused and "Resume" or "Pause")
     end
 

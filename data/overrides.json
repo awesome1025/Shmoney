@@ -1,11 +1,109 @@
 {
   "_note": "Player-confirmed facts that beat the classic baseline. Mob name -> item ID -> drop chance per kill (0-1). '_pools': fishing pool name -> respawnMin / warning, as observed on WoW Forever.",
-  "Toxic Horror": { "7080": 0.15, "_source": "user, set to 15% on 2026-12-01 (earlier said 7%)" },
+  "Toxic Horror": {
+    "7080": 0.15,
+    "_source": "user, set to 15% on 2026-12-01 (earlier said 7%)"
+  },
   "_pools": {
     "Patch of Elemental Water": {
       "respawnMin": 60,
-      "warning": "Forever: fish kept getting away at 357 skill (282 + lure), so these pools need more than Classic's 205. Exact requirement unknown.",
-      "_source": "user, Azshara, 2026-12-01"
+      "warning": "Unconfirmed on Forever: these spots come from the classic database (Wowhead lists no locations), one player saw 1 pool in 15 minutes, and fish got away at 357 skill. Treat it as a gamble.",
+      "_source": "user, Azshara, 2026-12-01 and 2026-12-06"
     }
-  }
+  },
+  "_mobNotes": {
+    "_source": "user, Blasted Lands Shadowsworn camp, 2026-12-06",
+    "Shadowsworn Cultist": "packs in big groups that stun and kick - a caster can't cast or heal; skip unless you pull 1-2",
+    "Shadowsworn Thug": "packs in big groups that stun and kick - a caster can't cast or heal; skip unless you pull 1-2",
+    "Shadowsworn Adept": "packs in big groups that stun and kick - a caster can't cast or heal; skip unless you pull 1-2",
+    "Shadowsworn Enforcer": "packs in big groups that stun and kick - a caster can't cast or heal; skip unless you pull 1-2",
+    "Shadowsworn Warlock": "packs in big groups that stun and kick - a caster can't cast or heal; skip unless you pull 1-2",
+    "Shadowsworn Dreadweaver": "packs in big groups that stun and kick - a caster can't cast or heal; skip unless you pull 1-2"
+  },
+  "_names": {
+    "_note": "farm id -> the name players know it by",
+    "mob:swamp-of-sorrows:swamp-jaguar": "Long Soft Tail"
+  },
+  "_untested": [
+    {
+      "id": "mob:dustwallow-marsh:wyrmbog-whelps",
+      "name": "Wyrmbog whelps (Small Flame Sac)",
+      "zone": "Dustwallow Marsh",
+      "x": 46,
+      "y": 74,
+      "r": 10,
+      "mobs": [
+        "Searing Hatchling",
+        "Searing Whelp"
+      ],
+      "ks": 10,
+      "note": "Sleeper lead: Small Flame Sac went from 0.11g to 0.60g in 3 weeks while listings stayed flat (about 380 sell a day). They're dense, so AoE works, and they're skinnable. Shows low until your AH scan has today's flame sac price. Sell as you go in case the price drops back."
+    },
+    {
+      "id": "mob:blasted-lands:tainted-scar",
+      "name": "Tainted Scar demons (Felcloth)",
+      "zone": "Blasted Lands",
+      "x": 41,
+      "y": 64,
+      "r": 14,
+      "mobs": [
+        "Felguard Elite",
+        "Doomguard Commander",
+        "Dreadlord",
+        "Manahound"
+      ],
+      "ke": 60,
+      "note": "Felcloth is undersupplied (0.55g to 0.88g while supply fell) and these demons are the best open-world source. You also get runecloth and good coin.",
+      "warning": "Level 60-62 elites that hit hard. Pull one at a time and stay away from Lord Kazzak."
+    },
+    {
+      "id": "mob:winterspring:winterfall-village",
+      "name": "Winterfall Village (Firewater)",
+      "zone": "Winterspring",
+      "x": 67,
+      "y": 36,
+      "r": 7,
+      "mobs": [
+        "Winterfall Den Watcher",
+        "Winterfall Shaman",
+        "Winterfall Ursa",
+        "Winterfall Totemic",
+        "Winterfall Pathfinder"
+      ],
+      "ks": 22,
+      "note": "Winterfall Firewater doubled (0.47g to 0.93g, about 480 sell a day). You also get Timbermaw rep. Carry the Cache of Mau'ari for E'ko drops."
+    },
+    {
+      "id": "mob:burning-steppes:black-dragonkin",
+      "name": "Black dragonkin (elites + skins)",
+      "zone": "Burning Steppes",
+      "x": 88,
+      "y": 43,
+      "r": 12,
+      "mobs": [
+        "Black Dragonspawn",
+        "Black Wyrmkin",
+        "Black Broodling"
+      ],
+      "ks": 13,
+      "ke": 26,
+      "note": "Elite dragonkin with skins on top. Videos claim 56-69g/h. Balance can solo the elites at about 26s a kill.",
+      "warning": "Elites: about half the kills are level 52-54 elites."
+    },
+    {
+      "id": "mob:azshara:legashi-satyrs",
+      "name": "Legashi satyrs (Felcloth)",
+      "zone": "Azshara",
+      "x": 58,
+      "y": 17,
+      "r": 10,
+      "mobs": [
+        "Legashi Satyr",
+        "Legashi Rogue",
+        "Legashi Hellcaller"
+      ],
+      "ks": 14,
+      "note": "Felcloth (about 4% a kill, price rising) and Demonic Runes."
+    }
+  ]
 }

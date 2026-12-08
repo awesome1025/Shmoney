@@ -38,13 +38,11 @@ function L.SetLayers(n) settings().layers = math.max(1, math.min(L.MAX_LAYERS, m
 
 -- Fishing skill including temporary bonuses (a lure shows up as the modifier). nil = no Fishing.
 function L.FishingSkill()
-    if GetNumSkillLines and GetSkillLineInfo then
-        for i = 1, GetNumSkillLines() do
-            local name, _, _, rank, _, mod = GetSkillLineInfo(i)
-            if name == "Fishing" then return (rank or 0) + (mod or 0), rank or 0, mod or 0 end
-        end
-    end
-    local r = ns.ProfessionSkill("Fishing")
+    local fishing = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(7620)) or (GetSpellInfo and GetSpellInfo(7620)) or "Fishing"
+    local lines = ns.SkillLines()
+    local line = lines[fishing] or lines.Fishing
+    if line then return line[1] + line[2], line[1], line[2] end
+    local r = ns.ProfessionSkill(fishing) or ns.ProfessionSkill("Fishing")
     return r, r, 0
 end
 

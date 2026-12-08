@@ -280,39 +280,70 @@ function fishFarms() {
       req: fz != null ? { fishing: fz, fishingClean: Math.min(fz + 95, 425) } : undefined,
       mobs: [], perHour: CATCH_PH, unit: "catches", coinPH: 0, otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept, predGPH: Math.round(gph) });
   }
-  // fishing schools (pools)
+  // fishing schools (pools), one farm per pool and zone.
+  // Classic spawns pools in groups: each spawn point (a "child" pool) rolls one of a few pool types, and a
+  // zone's "master" pool keeps only max_limit of its points up at once. So a zone has far fewer live pools of
+  // one kind than it has spawn points: expected live = sum over master pools of max_limit x this type's share.
   const pools = {};
   // latest template version per pool (some pools, e.g. Patch of Elemental Water, only exist from patch 7)
   const tmpl = {}; for (const t of q("select * from gameobject_template where type = 25 order by patch")) if (t.patch <= 10) tmpl[t.entry] = t;
-  for (const r of q(`select id, map, position_x x, position_y y, spawntimesecsmin a from gameobject where map in (0,1) and ${inPatch}`)) {
+  const childOf = {}; for (const r of q("select guid, pool_entry, chance from pool_gameobject")) childOf[r.guid] = r;
+  const motherOf = {}; for (const r of q("select pool_id, mother_pool from pool_pool")) motherOf[r.pool_id] = r.mother_pool;
+  const poolMax = {}; for (const r of q("select entry, max_limit from pool_template")) poolMax[r.entry] = r.max_limit;
+  const kids = {}; for (const [c, m] of Object.entries(motherOf)) kids[m] = (kids[m] || 0) + 1;
+  const childRows = {}; for (const r of Object.values(childOf)) (childRows[r.pool_entry] = childRows[r.pool_entry] || []).push(r);
+  // a spawn's chance to be the type rolled at its point: its own chance, or an equal share of what's left
+  const share = c => { const rows = childRows[c.pool_entry] || [c]; if (c.chance > 0) return c.chance / 100;
+    const fixed = rows.reduce((t, r) => t + (r.chance || 0), 0), free = rows.filter(r => !(r.chance > 0)).length;
+    return Math.max(0, 100 - fixed) / 100 / Math.max(1, free); };
+  for (const r of q(`select guid, id, map, position_x x, position_y y, spawntimesecsmin a from gameobject where map in (0,1) and ${inPatch}`)) {
     const t = tmpl[r.id]; if (!t) continue;
     const loc = M.locate(r.map, r.x, r.y); if (!loc) continue;
-    const k = t.name + "|" + loc.zone;
-    const p = pools[k] = pools[k] || { name: t.name, zone: loc.zone, n: 0, loot: t.data1, catches: Math.max(1, (t.data2 + t.data3) / 2), respawn: 0, spots: [] };
-    p.n++; p.respawn += Math.max(60, r.a || 300);
-    if (p.spots.length < 12) p.spots.push([Math.round(loc.x * 10) / 10, Math.round(loc.y * 10) / 10]);
+    // one farm per pool, zone and loot table (Stranglethorn has Iron and Mithril trunk wreckage on different coasts)
+    const k = t.name + "|" + loc.zone + (/Wreckage/.test(t.name) ? "|" + t.data1 : "");
+    const p = pools[k] = pools[k] || { name: t.name, zone: loc.zone, n: 0, live: 0, loots: {}, catches: Math.max(1, (t.data2 + t.data3) / 2), respawn: 0, spots: [] };
+    // expected live pools of this type from this spawn
+    const c = childOf[r.guid], mother = c && motherOf[c.pool_entry];
+    const live = !c ? 1 : mother ? (poolMax[mother] || 1) * share(c) / Math.max(1, kids[mother]) : share(c) * (poolMax[c.pool_entry] || 1) / Math.max(1, (childRows[c.pool_entry] || []).length);
+    p.n++; p.live += live; p.respawn += Math.max(60, r.a || 300);
+    p.loots[t.data1] = (p.loots[t.data1] || 0) + live;
+    const sx = Math.round(loc.x * 10) / 10, sy = Math.round(loc.y * 10) / 10;
+    if (!p.spots.some(s => Math.hypot(s[0] - sx, s[1] - sy) < 1.5)) p.spots.push([sx, sy]);
   }
   for (const p of Object.values(pools)) {
-    if (p.n < 3) continue;
-    const counts = M.ev(M.fishLoot[p.loot] || M.goLoot[p.loot]);
-    // pool hopping: ~120 casts/h if pools are dense, otherwise limited by how many pools respawn per hour
-    // (spawns x 3600/respawn x casts per pool), with 30% lost to travel and other fishers.
+    if (p.n < 3 && p.live < 3) continue;
+    // loot: every loot table of this pool name in the zone (Stranglethorn has Iron and Mithril trunk wreckage), by live share
+    const counts = {};
+    for (const [loot, w] of Object.entries(p.loots)) for (const [id, c] of Object.entries(M.ev(M.fishLoot[loot] || M.goLoot[loot]))) counts[id] = (counts[id] || 0) + c * w / p.live;
     const po = (M.OVERRIDE._pools || {})[p.name] || {};
     const avgRespawn = po.respawnMin ? po.respawnMin * 60 : p.respawn / p.n; // Forever-observed respawn beats classic
-    const rateL = L => Math.min(120, p.n * L * (3600 / avgRespawn) * p.catches * 0.7);
+    // pool hopping: each live pool gives its casts, then a new one appears somewhere after the respawn; about a
+    // minute to find it. 20% lost to other fishers. Capped at 120 casts/h (the cast time).
+    // Checked against a Feralas Floating Wreckage session (65 min, ~60 trunks/h).
+    const rateL = L => Math.min(120, p.live * L * p.catches * (3600 / (avgRespawn + 60)) * 0.8);
     const PH = Math.round(rateL(1));
     const fz = fishSkill(AREA_BY_NAME[p.zone]);
     const il = itemList(counts, PH, 6);
     const gph = il.kept.reduce((s, r) => s + (r.rare ? 0 : r.value), 0) + il.other;
-    if (gph <= 0) continue;
-    out.push({ id: "fish:" + slug(p.name) + ":" + slug(p.zone), type: "fish", name: p.name + (/Wreckage/.test(p.name) ? " - trunks" : ""), zone: p.zone, mobs: [p.n + " pools"], spots: p.n <= 12 ? p.spots : undefined,
-      x: p.n <= 12 ? p.spots[0][0] : undefined, y: p.n <= 12 ? p.spots[0][1] : undefined,
+    if (gph <= 0 || PH < 1) continue;
+    // a pool full of boxes is named after its box (Mithril Bound Trunk), so you know what you're fishing for
+    const box = il.kept.filter(r => !r.rare && CONTENTS[r.id] && r.value >= gph * 0.5).sort((a, b) => b.value - a.value)[0];
+    const label = box ? M.items[box.id].name.replace(/ Trunk$/, " Trunks") + " - " + p.name.replace(/^Floating /, "").toLowerCase() : p.name;
+    // spots: spread over the zone, at most 40 (the map draws them all)
+    const spots = p.spots.slice(0, 40);
+    const twins = Object.values(pools).filter(o => o.name === p.name && o.zone === p.zone && (o.n >= 3 || o.live >= 3)).length;
+    out.push({ id: "fish:" + slug(p.name) + ":" + slug(p.zone) + (twins > 1 && box ? ":" + slug(M.items[box.id].name) : ""), type: "fish", pool: slug(p.name), name: label, zone: p.zone, mobs: [Math.round(p.live * 10) / 10 + " live of " + spots.length + " spots"],
+      spots, x: spots[0][0], y: spots[0][1], livePools: Math.round(p.live * 10) / 10,
       layers: layerScale(rateL), req: fz != null ? { fishing: fz, fishingClean: Math.min(fz + 95, 425) } : undefined,
       respawnMin: Math.round(avgRespawn / 60), castsPerPool: p.catches,
       warning: po.warning, perHour: PH, unit: "catches", coinPH: 0, otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept, predGPH: Math.round(gph) });
   }
-  const seenName = new Set();
-  return out.sort((a, b) => b.predGPH - a.predGPH).filter(f => { if (seenName.has(f.name)) return false; seenName.add(f.name); return true; }).slice(0, 40);
+  // every zone of a pool that pays (8g/h+ by the model); otherwise only its best zone, so fish schools don't flood the list
+  const seenName = new Set(), seenZone = new Set();
+  return out.sort((a, b) => b.predGPH - a.predGPH).filter(f => {
+    const kz = f.name + "|" + f.zone; if (seenZone.has(kz)) return false;
+    if (f.pool && seenName.has(f.name) && f.predGPH < 80000) return false;
+    seenZone.add(kz); seenName.add(f.name); return true; }).slice(0, 60);
 }
 
 // ---------------------------------------------------------------------------------- solo dungeon routes
@@ -429,6 +460,45 @@ function scarceIDs() {
   return Object.keys(low).filter(id => !common.has(id) && M.items[id] && M.items[id].quality > 0 && M.items[id].class === 7).map(Number).sort((a, b) => a - b);
 }
 
+// ---------------------------------------------------------------------------------- mob notes
+// Every open-world mob in a zone that has a farm: what one kill is worth (coin + loot + skins at today's prices,
+// repriced roughly in game) and what it does that hurts a solo farmer (stuns, interrupts, silences, fears,
+// polymorphs, summons). The addon shows this on the mob's tooltip and marks farm mobs on their nameplates.
+function mobNotes(farmZones, farmMobs) {
+  const AURA = { 12: "stuns", 27: "silences", 7: "fears", 5: "confuses" };
+  const spellTags = {};
+  const tagsOf = sp => {
+    if (sp in spellTags) return spellTags[sp];
+    const t = q("select effect1, effect2, effect3, effectApplyAuraName1 a1, effectApplyAuraName2 a2, effectApplyAuraName3 a3, mechanic from spell_template where entry = ? order by build desc limit 1", sp)[0];
+    const out = [];
+    if (t) {
+      for (const e of [t.effect1, t.effect2, t.effect3]) { if (e === 68) out.push("interrupts"); if (e === 28 || e === 41 || e === 56) out.push("summons help"); }
+      for (const a of [t.a1, t.a2, t.a3]) if (AURA[a]) out.push(AURA[a]);
+      if (t.mechanic === 17) out.push("polymorphs");
+    }
+    return (spellTags[sp] = out);
+  };
+  const out = {};
+  const seen = new Set();
+  // a spawn can be one of up to five creatures (id..id5)
+  for (const row of q(`select id, id2, id3, id4, id5, map, position_x x, position_y y from creature where map in (0,1) and ${inPatch}`))
+  for (const id of [row.id, row.id2, row.id3, row.id4, row.id5]) {
+    const s = { id, map: row.map, x: row.x, y: row.y };
+    if (!id || seen.has(s.id)) continue; seen.add(s.id);
+    const t = M.tmpl[s.id]; if (!t || t.level_max < 10) continue;
+    const loc = M.locate(s.map, s.x, s.y); if (!loc || !farmZones.has(loc.zone)) continue;
+    const v = M.mob(s.id, { allowElite: true }); if (!v) continue;
+    const tags = new Set();
+    if (t.spell_list_id) { const r = q("select * from creature_spells where entry = ?", t.spell_list_id)[0];
+      if (r) for (let i = 1; i <= 8; i++) if (r["spellId_" + i]) for (const x of tagsOf(r["spellId_" + i])) tags.add(x); }
+    if (t.rank === 1 || t.rank === 2) tags.add("elite");
+    const note = (M.OVERRIDE._mobNotes || {})[t.name]; if (note) tags.add(note); // player reports
+    // n: the name, only for mobs on a farm's kill list (the farm card shows their worth by name)
+    out[s.id] = { v: Math.round(v.total), t: tags.size ? [...tags].join(", ") : undefined, n: farmMobs.has(t.name) ? t.name : undefined };
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------- write Lua
 function lua(v, ind = "") {
   if (v === null || v === undefined) return "nil";
@@ -438,7 +508,116 @@ function lua(v, ind = "") {
   if (Array.isArray(v)) return "{" + v.map(x => lua(x, ind)).join(",") + "}";
   return "{" + Object.entries(v).filter(([, x]) => x !== undefined && x !== null).map(([k, x]) => (/^[a-zA-Z_]\w*$/.test(k) ? k : /^[0-9]+$/.test(k) ? "[" + k + "]" : "[" + lua(k) + "]") + "=" + lua(x, ind)).join(",") + "}";
 }
-const farms = [...mobFarms(), ...nodeFarms(), ...fishFarms(), ...soloRoutes(), ...lowLevelClears()];
+// ---------------------------------------------------------------------------------- untested leads
+// Sleeper candidates from the AH/world scans (overrides.json "_untested"), shown under the Untested filter until
+// sessions confirm them. Each spec: id, name, zone, mobs (names), optional x/y/r (map %, else the whole zone),
+// ks/ke (seconds per non-elite/elite kill incl. loot), maxKills (travel-limited loops), note, warning.
+// Calibration: classic loot tables overstate Forever; the Scorpok camp measured 50g/h against 70 modelled.
+// Travel: you ride between spawns, so every kill also costs the walk to the next one (spacing at ~8 yd/s).
+const UNTESTED_DROP_CAL = 0.72, TRAVEL_YPS = 8;
+function untestedFarms() {
+  const out = [];
+  for (const sp of M.OVERRIDE._untested || []) {
+    const want = new Set(sp.mobs); const by = {}; const pts = [];
+    for (const s of q(`select guid, id, id2, id3, id4, id5, map, position_x x, position_y y, spawntimesecsmin a, spawntimesecsmax b from creature where map in (0,1) and ${inPatch}`)) {
+      const ids = [s.id, s.id2, s.id3, s.id4, s.id5].filter(Boolean);
+      const hit = ids.filter(id => M.tmpl[id] && want.has(M.tmpl[id].name)); if (!hit.length) continue;
+      const l = M.locate(s.map, s.x, s.y); if (!l || l.zone !== sp.zone) continue;
+      if (sp.r && Math.hypot(l.x - sp.x, l.y - sp.y) > sp.r) continue;
+      if (q("select 1 from game_event_creature where guid = ?", s.guid).length) continue;
+      pts.push([+l.x, +l.y]); (sp._w = sp._w || []).push([s.x, s.y]);
+      for (const id of hit) {
+        const v = M.mob(id, { allowElite: true }); if (!v) continue;
+        const b = by[id] = by[id] || { v, rate: 0 };
+        b.rate += M.creaturePool(s.guid) / ids.length * 3600 / Math.max(60, (s.a + s.b) / 2);
+      }
+    }
+    const mobs = Object.values(by); if (!mobs.length) { console.warn("untested: no spawns for " + sp.id); continue; }
+    // spacing between spawns: the yards of the spawn area shared out per spawn
+    const wx = sp._w.map(w => w[0]), wy = sp._w.map(w => w[1]);
+    const area = Math.max(1, (Math.max(...wx) - Math.min(...wx)) * (Math.max(...wy) - Math.min(...wy)));
+    const travel = Math.sqrt(area / sp._w.length) / TRAVEL_YPS;
+    const secs = v => (v.rank ? sp.ke || 60 : sp.ks || 20) + (v.skinnable ? 3 : 0) + travel;
+    mobs.sort((a, b) => b.v.total / secs(b.v) - a.v.total / secs(a.v));
+    let budget = 3600, kills = 0, coin = 0, skinK = 0; const counts = {}; const lv = [];
+    const cap = sp.maxKills || Infinity;
+    for (const b of mobs) {
+      const k = Math.min(b.rate, budget / secs(b.v), cap - kills); if (k <= 0) break;
+      budget -= k * secs(b.v); kills += k; coin += k * b.v.coin * UNTESTED_DROP_CAL; if (b.v.skinnable) skinK += k; lv.push(b.v.lvlMin, b.v.lvlMax);
+      for (const [id, c] of Object.entries(b.v.counts)) counts[id] = (counts[id] || 0) + c * k * UNTESTED_DROP_CAL;
+    }
+    console.log(`  untested ${sp.id}: ${sp._w.length} spawns, ${Math.round(travel)}s travel/kill, ${Math.round(kills)} kills/h`);
+    // spots: the busiest 5%-cells, most first (the map overlay and route waypoints use them)
+    const cells = {};
+    for (const [x, y] of pts) { const k = Math.round(x / 5) + ":" + Math.round(y / 5); const c = cells[k] = cells[k] || { n: 0, x: 0, y: 0 }; c.n++; c.x += x; c.y += y; }
+    const spots = Object.values(cells).sort((a, b) => b.n - a.n).slice(0, sp.spots || 12).map(c => [r1(c.x / c.n), r1(c.y / c.n)]);
+    const il = itemList(counts, 1);
+    const val = coin + il.other + il.kept.filter(i => !i.rare).reduce((t, i) => t + i.value, 0);
+    const lvMax = Math.max(...lv); const skin = skinK > kills * 0.3;
+    out.push({ id: sp.id, type: "mob", untested: true, name: sp.name, zone: sp.zone, x: sp.x ?? spots[0][0], y: sp.y ?? spots[0][1], spots,
+      lvlMin: Math.min(...lv), lvlMax: lvMax, mobs: sp.mobs, perHour: r1(kills), unit: "kills",
+      coinPH: Math.round(coin), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
+      skinning: skin, req: skin ? { skinning: skinReq(lvMax) } : undefined, predGPH: Math.round(val),
+      untestedNote: sp.note, warning: sp.warning });
+  }
+  return out;
+}
+
+// Dungeons and raids nobody has written a farm for (new raids, 5-man trash runs): straight from the sessions
+// players tracked inside them (Shmoney auto-starts an "instance:<id>" session there). Per hour, your share.
+function instanceFarms(have) {
+  const out = [];
+  for (const [id, m] of Object.entries(M.measured)) {
+    if (!id.startsWith("instance:") || !m.instance || have.has(id)) continue;
+    const raid = m.instance.kind === "raid";
+    const items = (m.items || []).map(([iid, per, rare, value]) => ({ id: iid, perHour: per, rare: !!rare, value }));
+    out.push({ id, type: "dungeon", measuredOnly: true, raid: raid || undefined, name: m.instance.name + (raid ? " trash (raid)" : " (5-man)"),
+      zone: m.instance.name, perHour: m.kills, unit: "kills", coinPH: m.coinPH || 0, otherPH: m.otherPH || 0, rareOtherPH: m.rareOtherPH || 0,
+      items, group: m.group, predGPH: Math.round((m.coinPH || 0) + (m.otherPH || 0) + items.filter(i => !i.rare).reduce((t, i) => t + i.value, 0)),
+      warning: `Measured only: ${m.sessions} session${m.sessions === 1 ? "" : "s"}, ${m.hours} h, in groups of about ${m.group}. Gold is your share (coin split, items you won).` });
+  }
+  return out;
+}
+
+// Spots in the order you'd swim/ride them: nearest-neighbour then 2-opt. Spots strung along a coast make an
+// open path (out and back: no line across the land back to the start); a camp or a ring of pools stays a loop.
+function orderSpots(pts) {
+  const n = pts.length;
+  if (n < 3) return { spots: pts, open: false };
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const len = (o, closed) => { let t = 0; for (let i = 0; i + 1 < o.length; i++) t += d(o[i], o[i + 1]); return closed ? t + d(o[o.length - 1], o[0]) : t; };
+  const twoOpt = (o, closed) => {
+    for (let improved = true; improved;) {
+      improved = false;
+      for (let i = 0; i < n - 1; i++) for (let k = i + 1; k < n; k++) {
+        const r = o.slice(0, i).concat(o.slice(i, k + 1).reverse(), o.slice(k + 1));
+        if (len(r, closed) < len(o, closed) - 1e-9) { o = r; improved = true; }
+      }
+    }
+    return o;
+  };
+  let bestOpen = null;
+  for (let s = 0; s < n; s++) {
+    const left = pts.slice(), o = [left.splice(s, 1)[0]];
+    while (left.length) { let j = 0; left.forEach((p, i) => { if (d(o[o.length - 1], p) < d(o[o.length - 1], left[j])) j = i; }); o.push(left.splice(j, 1)[0]); }
+    if (!bestOpen || len(o) < len(bestOpen)) bestOpen = o;
+  }
+  const open = twoOpt(bestOpen, false), closed = twoOpt(bestOpen.slice(), true);
+  // a loop unless closing it costs a lot more than going back the way you came isn't worth
+  const isOpen = len(closed, true) > len(open) * 1.35;
+  return { spots: (isOpen ? open : closed).map(p => [p[0], p[1]]), open: isOpen };
+}
+
+const farms0 = [...mobFarms(), ...nodeFarms(), ...fishFarms(), ...soloRoutes(), ...lowLevelClears(), ...untestedFarms()];
+for (const f of farms0) {
+  if (!f.spots || f.spots.length < 3) continue;
+  const o = orderSpots(f.spots);
+  f.spots = o.spots; if (o.open) f.openPath = true;
+  if (f.type === "fish" || f.untested) { f.x = f.spots[0][0]; f.y = f.spots[0][1]; }
+}
+const farms = [...farms0, ...instanceFarms(new Set(farms0.map(f => f.id)))];
+// names players know a farm by, where the automatic name doesn't say it (overrides.json "_names": id -> name)
+for (const f of farms) { const n = (M.OVERRIDE._names || {})[f.id]; if (n) f.name = n; }
 const itemNames = {};
 for (const f of farms) {
   f.map = M.uiMapID[f.zone];
@@ -455,6 +634,7 @@ ns.FARMS_GENERATED = ${Math.floor(Date.now() / 1000)}
 const body = "ns.FARMS = {\n" + farms.map(f => "  " + lua(f)).join(",\n") + "\n}\nns.FARM_ITEM_NAMES = " + lua(itemNames) + "\n"
   + "-- scarce gathering materials (Bountiful Harvest): uncommon extra drops from herb/ore nodes and skinning\nns.FARM_SCARCE = {"
   + scarceIDs().map(id => `[${id}]=true`).join(",") + "}\n"
+  + "-- open-world mobs in farm zones: v = copper per kill at generation, t = what it does to you\nns.MOBS = " + lua(mobNotes(new Set(farms.filter(f => f.type === "mob").map(f => f.zone)), new Set(farms.filter(f => f.type === "mob").flatMap(f => f.mobs)))) + "\n"
   + "-- openable containers: expected contents value (items + coin), used in predictions only\nns.FARM_CONTENTS = " + lua(CONTENTS) + "\n"
   + "-- vendor sell prices, used until the client has the item cached\nns.ITEM_SELL = " + lua(Object.fromEntries(Object.keys(itemNames).map(id => [id, (M.items[id] || {}).sell_price || 0]))) + "\n"
   + "-- region sold per day at generation (TSM), for the slow-seller discount when TSM isn't installed\nns.ITEM_SOLD = "

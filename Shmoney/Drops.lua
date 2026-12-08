@@ -160,9 +160,9 @@ end
 -- earlier one instead of counting it twice.
 function D.Code()
     local d = D.DB()
-    if not next(d.npc) and not next(d.obj) then return nil end
+    if not next(d.npc) and not next(d.obj) and not (ns.db.routes and next(ns.db.routes)) then return nil end
     local legacy = ns.db.settings and ns.db.settings.legacy
     local payload = { v = 1, addon = ns.VERSION, id = d.id, since = d.since, at = time and time() or 0,
-        legacy = legacy, npc = d.npc, obj = d.obj }
+        legacy = legacy, npc = d.npc, obj = d.obj, routes = ns.db.routes } -- routes: map coordinates only
     return "SHD1:" .. ns.Export.Base64(ns.Export.JSON(payload))
 end

@@ -80,7 +80,7 @@ function S.New(farm)
         class = spec.class, spec = spec.spec, points = spec.points, level = spec.level,
         kills = 0, mobs = {}, items = {}, itemsBy = { mob = {}, skin = {}, herb = {}, ore = {}, fish = {} },
         coin = 0, gathers = { skin = 0, herb = 0, ore = 0, fish = 0 }, runs = 0, zones = {},
-        version = ns.VERSION,
+        version = ns.VERSION, char = UnitName and UnitName("player") or nil, -- for the guild board (never exported)
         legacy = ns.ShallowCopy(ns.db.settings.legacy or {}), layers = ns.Legacy and ns.Legacy.Layers() or 1,
         lure = true,
     }
@@ -93,6 +93,7 @@ function S.Start(farm)
     counted = {}
     if S.current.farmType == "dungeon" and IsInInstance and IsInInstance() then S.current.runs = 1; S.current.waiting = false end
     ns.Print("started " .. S.current.farmName .. ". The clock starts with your first kill, loot or gather.")
+    if farm and ns.Map and (farm.spots or farm.x) then ns.Safe("map", ns.Map.SetFarm, farm) end
     if ns.HUD then ns.HUD.Show() end
     ns.Refresh()
 end
@@ -106,11 +107,27 @@ function S.Reset()
     S.Start(farm)
 end
 
--- Something that earns happened: the clock runs.
-local function begin(rec) if rec.waiting then rec.waiting = false end end
+-- Something that earns happened: the clock runs (and an AFK stop is over).
+local function begin(rec)
+    if rec.waiting then rec.waiting = false end
+    rec.afk = nil
+    rec.lastEarn = rec.active
+end
 S.Begin = begin
 
+-- The dungeon or raid you're in: { id, name, kind = "party"|"raid", max } or nil in the open world.
+function S.InstanceTag()
+    if not (IsInInstance and GetInstanceInfo) then return nil end
+    local inInst, kind = IsInInstance()
+    if not inInst or (kind ~= "party" and kind ~= "raid") then return nil end
+    local name, _, _, _, maxPlayers, _, _, instanceID = GetInstanceInfo()
+    if not (name and instanceID) then return nil end
+    return { id = instanceID, name = name, kind = kind, max = maxPlayers }
+end
+
 -- Auto-start (like Yield): with no session running, the first kill, loot, coin or gather starts one.
+-- Inside a dungeon or raid it's that instance's session ("instance:<id>"), so new raids and 5-mans get
+-- measured gold per hour from everyone's sessions before anyone has written a farm for them.
 local AUTO_LABEL = { fish = "Fishing", herb = "Herbalism", ore = "Mining", skin = "Skinning", mob = "Farming" }
 function S.AutoStart(kind)
     if S.current then return S.current end
@@ -120,6 +137,13 @@ function S.AutoStart(kind)
     rec.farmName = (AUTO_LABEL[kind] or "Farming") .. (zone ~= "" and (" in " .. zone) or "")
     rec.farmType = (kind == "fish" or kind == "herb" or kind == "ore") and kind or "mob"
     rec.auto = true
+    local inst = S.InstanceTag()
+    if inst then
+        rec.instance, rec.farmType, rec.runs = inst, "mob", 1
+        rec.farm = "instance:" .. inst.id
+        rec.farmName = inst.name .. (inst.kind == "raid" and " (raid)" or " (5-man)")
+        rec.group = GetNumGroupMembers and math.max(1, GetNumGroupMembers()) or 1
+    end
     S.current, ns.charDB.active, counted = rec, rec, {}
     ns.Print("tracking " .. rec.farmName .. " (started automatically). Stop saves it. /shmoney autostart off turns this off.")
     if ns.HUD then ns.HUD.Show() end
@@ -170,16 +194,53 @@ function S.DetectFarm(rec, mobName, itemID, n)
     local f = ns.FindFarm(best)
     if not f then return end
     rec.farm, rec.farmName, rec.farmType = f.id, f.name, f.type
+    if ns.Map and not ns.Map.Farm() and (f.spots or f.x) then ns.Safe("map", ns.Map.SetFarm, f) end
     if f.type == "dungeon" and (rec.runs or 0) == 0 and IsInInstance and IsInInstance() then rec.runs = 1 end
     ns.Print("looks like you're farming " .. f.name .. " - tracking it as that farm.")
     ns.Refresh()
 end
 
+-- Two kinds of stop:
+--   paused (the Pause button): stays paused until you press Resume. Nothing counts meanwhile.
+--   afk (WoW marked you AFK): the clock stops and gives back the idle minutes before WoW noticed;
+--        it carries on by itself when you're back or at your next kill, loot or gather.
+-- Pools exist in several zones (Floating Wreckage: Feralas, Stranglethorn, Tanaris, Azshara...), each its own
+-- farm. Fishing one in another zone moves the session to that zone's farm so its numbers land in the right place.
+function S.FollowPoolZone(rec)
+    local f = rec and ns.FindFarm(rec.farm)
+    if not (f and f.pool) then return end
+    local zone = (GetRealZoneText and GetRealZoneText()) or ""
+    if zone == "" or zone == f.zone then return end
+    for _, g in ipairs(ns.Farms()) do
+        if g.pool == f.pool and g.zone == zone then
+            rec.farm, rec.farmName = g.id, g.name
+            ns.Print("you're fishing in " .. zone .. " - tracking it as " .. g.name .. ".")
+            ns.Refresh()
+            return
+        end
+    end
+end
+
 function S.TogglePause()
     if not S.current then return end
     S.current.paused = not S.current.paused
-    ns.Print(S.current.paused and "paused" or "resumed")
+    S.current.afk = nil
+    ns.Print(S.current.paused and "paused - press Resume (or /shmoney pause) to carry on" or "resumed")
     ns.Refresh()
+end
+
+S.AFK_REWIND = 300 -- WoW marks you AFK after 5 idle minutes; those minutes come off the clock
+function S.CheckAFK(rec, isAFK)
+    if not rec or rec.paused or rec.waiting then return end
+    if isAFK and not rec.afk then
+        rec.afk = true
+        local idle = rec.active - (rec.lastEarn or rec.active)
+        if idle > 0 then rec.active = rec.active - math.min(idle, S.AFK_REWIND) end
+        ns.Print("you're AFK - clock stopped (idle time taken off). It carries on when you're back.")
+    elseif not isAFK and rec.afk then
+        rec.afk = nil
+        rec.lastEarn = rec.active
+    end -- the tracker redraws every second anyway; a redraw error here must never cost a clock tick
 end
 
 -- Snapshot values at stop time so history stays stable even when prices move later.
@@ -205,7 +266,9 @@ function S.Stop(discard)
         rec.code = ns.Export.Encode(rec)
         ns.Print(string.format("saved: %s, %s, %s (%s/h), %d %s (%.0f/h).", rec.farmName, ns.FormatDuration(rec.active),
             ns.Coins(rec.value), ns.Coins(S.PerHour(rec.value, rec)), S.Units(rec), S.UnitName(rec), S.PerHour(S.Units(rec), rec)))
+        if ns.Guild then ns.Safe("guild", ns.Guild.Broadcast, true) end
     end
+    if ns.Map and ns.Map.Farm() and ns.Map.Farm().id == rec.farm then ns.Safe("map", ns.Map.SetFarm, nil) end
     if ns.HUD then ns.HUD.Refresh() end
     ns.Refresh()
 end
@@ -338,9 +401,22 @@ function S.CountKill(rec, guid, name)
     return true
 end
 
+-- One catch: the session (or a new fishing one) counts it.
+local function countCatch()
+    local rec = S.current or S.AutoStart("fish")
+    if rec and not rec.paused then rec.gathers.fish = rec.gathers.fish + 1; begin(rec); S.FollowPoolZone(rec) end
+end
+
+local lootWin = { open = false, t = -99 } -- the loot window being handled (LOOT_READY and LOOT_OPENED both announce it)
+
 function S.OnLoot(msg)
     local id, n = S.ParseLoot(msg)
     if not id then return end
+    -- a fished item with no loot window since the cast (some fast-loot setups never show one): still a catch
+    if lastGather.kind == "fish" and GetTime() - lastGather.t < 30 and lootWin.t < lastGather.t then
+        lastGather.kind, lootSource, pending.name, pending.kind, pending.t = nil, "fish", "Fishing", "fish", gtime()
+        countCatch()
+    end
     local rec = S.current or S.AutoStart(lootSource)
     if not rec or rec.paused then return end
     begin(rec)
@@ -391,20 +467,37 @@ end
 -- Loot window opened: was it a gather (skin/herb/ore/fish) or a corpse?
 -- A corpse also counts as a kill (catches AoE kills you never targeted); WoW says which mob each slot came from.
 local GATHER_LABEL = { fish = "Fishing", herb = "Herbalism", ore = "Mining", skin = "Skinning" }
+S.BOBBER = 35591 -- the Fishing Bobber object: a catch's loot comes from it
+-- Is this loot window a catch? WoW says so directly (IsFishingLoot), and every slot comes from the bobber.
+-- (A cast can sit in the water for 20+ seconds, so "a fishing cast happened a moment ago" isn't enough.)
+function S.IsCatch()
+    if IsFishingLoot and IsFishingLoot() then return true end
+    local fromCreature = false
+    if GetNumLootItems and GetLootSourceInfo then
+        for slot = 1, GetNumLootItems() do
+            local kind, id = ns.Drops.ParseGUID((GetLootSourceInfo(slot)))
+            if kind == "GameObject" and id == S.BOBBER then return true end
+            if kind == "Creature" or kind == "Item" then fromCreature = true end
+        end
+    end
+    -- fallback: you cast Fishing in the last 30 seconds and this isn't a corpse or a box
+    return lastGather.kind == "fish" and GetTime() - lastGather.t < 30 and not fromCreature
+end
+
 function S.OnLootOpened()
+    if lootWin.open and GetTime() - lootWin.t < 2 then return end -- same window, already handled
+    lootWin.open, lootWin.t = true, GetTime()
     -- a new loot window starts a new feed line
     if S.current and S.current.feed and S.current.feed[1] then S.current.feed[1].open = nil end
     pending.name, pending.kind, pending.t, pending.box = "Loot", "loot", gtime(), nil
+    if S.IsCatch() then lastGather.kind, lastGather.t = "fish", GetTime()
+    elseif lastGather.kind == "fish" then lastGather.kind = nil end
     if lastGather.kind and GetTime() - lastGather.t < 6 then
         pending.kind = lastGather.kind
         pending.name = GATHER_LABEL[lastGather.kind] or "Gathering"
         if lastGather.kind == "skin" and UnitExists and UnitExists("target") then pending.name = "Skinning: " .. (UnitName("target") or "") end
         lootSource = lastGather.kind
-        local rec = S.current
-        if lastGather.kind == "fish" then
-            rec = rec or S.AutoStart("fish")
-            if rec and not rec.paused then rec.gathers.fish = rec.gathers.fish + 1; begin(rec) end
-        end
+        if lastGather.kind == "fish" then countCatch() end
         lastGather.kind = nil
     else
         lootSource = "mob"
@@ -436,6 +529,7 @@ function S.OnLootOpened()
 end
 
 function S.OnLootClosed()
+    lootWin.open = false
     if C_Timer and C_Timer.After then C_Timer.After(0.6, S.ResolveBox) else S.ResolveBox() end
 end
 
@@ -443,6 +537,15 @@ local wasInInstance = false
 function S.OnZoneChange()
     local inInst = IsInInstance and IsInInstance() or false
     local rec = S.current
+    -- an auto-started session belongs to one place: zoning into an instance ends an open-world (or other
+    -- instance's) one, leaving the instance ends the instance's one. The next loot starts the right session.
+    if rec and rec.auto and not rec.paused then
+        local inst = S.InstanceTag()
+        local here = inst and inst.id or nil
+        local was = rec.instance and rec.instance.id or nil
+        local zoned = (here and here ~= was) or (not here and was)
+        if zoned and not (rec.farmType == "dungeon" and here and not was) then S.Stop(); rec = nil end
+    end
     if rec and not rec.paused and rec.farmType == "dungeon" and inInst and not wasInInstance then
         rec.runs = rec.runs + 1
         begin(rec)
@@ -454,8 +557,10 @@ end
 function S.Tick()
     local rec = S.current
     if not rec or rec.paused or rec.waiting then return end
-    if UnitIsAFK and UnitIsAFK("player") then return end -- the clock stops the moment you go AFK
+    S.CheckAFK(rec, UnitIsAFK and UnitIsAFK("player") and true or false)
+    if rec.afk then return end
     rec.active = rec.active + 1
+    if rec.instance and GetNumGroupMembers then rec.group = math.max(rec.group or 1, GetNumGroupMembers()) end
 end
 
 -- Restore an unfinished session after /reload or relog.
@@ -463,7 +568,8 @@ function S.Restore()
     local a = ns.charDB.active
     if a and a.start then
         S.current = a
-        a.paused = false; a.waiting = true -- carries on by itself at your next kill, loot or gather
+        a.afk = nil
+        a.waiting = not a.paused -- carries on by itself at your next kill, loot or gather (a manual pause stays)
         if a.feed and a.feed[1] then a.feed[1].open = nil end
         ns.Print("restored your unfinished session (" .. ns.FarmName(a) .. ") - it carries on at your next kill or loot.")
     end

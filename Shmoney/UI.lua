@@ -11,7 +11,7 @@ ns.UI = UI
 local WIDTH, HEIGHT, ROW_H, ROWS = 920, 560, 18, 21
 local LIST_W, CARD_W = 568, 316
 local GREEN, GRAY, GOLD, ORANGE, RED, WHITE = "|cff40ff40", "|cff909090", "|cffffd100", "|cffff8000", "|cffff4040", "|cffffffff"
-local TYPES = { { "all", "All" }, { "mob", "Mobs" }, { "herb", "Herbs" }, { "ore", "Ore" }, { "fish", "Fishing" }, { "dungeon", "Dungeons" } }
+local TYPES = { { "all", "All" }, { "mob", "Mobs" }, { "herb", "Herbs" }, { "ore", "Ore" }, { "fish", "Fishing" }, { "dungeon", "Dungeons" }, { "untested", "Untested" } }
 local TYPE_LABEL = { mob = "Mob", herb = "Herb", ore = "Ore", fish = "Fish", dungeon = "Dgn" }
 local SORTS = { { "pred", "g/h" }, { "mine", "Your g/h" }, { "measured", "Community" }, { "zone", "Zone" } }
 local CRAFT_SORTS = { { "profit", "Profit" }, { "vendor", "Vendor flip" }, { "margin", "Margin %" }, { "sold", "Sold/day" } }
@@ -22,6 +22,7 @@ local selected, selectedCraft
 local farmList, craftList, card, craftCard, statusText, search, craftSearch, sortBtn, craftSortBtn, capBtn
 local histList, histCard, histSearch, selectedSession, armedSession -- armed = Delete clicked once
 local typeButtons, profButtons = {}, {}
+local guildList, guildCard, guildSearch, selectedMember, periodBtn, lbSortBtn
 
 -- ------------------------------------------------------------------ widgets
 local function Label(parent, text, template)
@@ -32,6 +33,9 @@ end
 local function Button(parent, text, w, onClick, h)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(w, h or 22); b:SetText(text)
+    local fs = b.GetFontString and b:GetFontString()
+    local tw = fs and fs.GetStringWidth and fs:GetStringWidth()
+    if tw and tw + 20 > w then b:SetWidth(tw + 20) end
     b:SetScript("OnClick", function(...) ns.Breadcrumb("clicked " .. text); onClick(...) end)
     return b
 end
@@ -130,11 +134,12 @@ local function priceStatus()
 end
 
 -- Headline number for a farm: players' reported range when we have one, else the model at your prices.
+-- Headline: a range (players' reported one, else the model's low-high at your prices - see ns.FarmRange).
 local function headline(f, fmt)
     if f.reportedGPH then return f.reportedGPH[1] .. "-" .. f.reportedGPH[2] .. ns.GOLD_ICON, "reported by players" end
-    local pred = ns.FarmPrediction(f)
-    if f.type == "dungeon" and (pred or 0) == 0 then return "?", "no data yet - track a run" end
-    return (fmt or money)(pred), "max predicted"
+    local lo, hi = ns.FarmRange(f)
+    if not lo then return "?", f.type == "dungeon" and "no data yet - track a run" or "no estimate" end
+    return ns.RangeText(lo, hi, fmt or money), "expected range: contested/unlucky - with rare drops"
 end
 
 local function lvlText(f)
@@ -150,7 +155,11 @@ local function farmRows()
     local q = search and search:GetText() and search:GetText():lower() or ""
     local out = {}
     for _, f in ipairs(ns.Farms()) do
-        local ok = (s.filterType == "all" or f.type == s.filterType) and (not s.fitsMe or ns.FitsPlayer(f))
+        -- untested leads live only under their own filter
+        local ok
+        if s.filterType == "untested" then ok = f.untested == true
+        else ok = not f.untested and (s.filterType == "all" or f.type == s.filterType) end
+        ok = ok and (not s.fitsMe or ns.FitsPlayer(f))
         if ok and q ~= "" then
             local names = {}
             for _, it in ipairs(f.items or {}) do names[#names + 1] = ns.FARM_ITEM_NAMES[it[1]] or "" end
@@ -166,7 +175,7 @@ local function farmRows()
             local fav = isFav(f.id)
             out[#out + 1] = {
                 item = f, pred = pred or -1, mine = myGph or -1, meas = meas or -1, fav = fav,
-                cells = { fav and STAR or "", TYPE_LABEL[f.type] or f.type, ns.ShortFarmName(f.name), f.zone, lvlText(f),
+                cells = { fav and STAR or "", f.untested and (ORANGE .. "Test|r") or TYPE_LABEL[f.type] or f.type, ns.ShortFarmName(f.name), f.zone, lvlText(f),
                     (f.reportedGPH and GOLD or "") .. head .. (f.reportedGPH and "|r" or ""),
                     myGph and (GREEN .. lmoney(myGph) .. "|r") or (GRAY .. "-|r") },
             }
@@ -218,6 +227,10 @@ local function overviewText(f)
     end
     local perks = ns.Legacy.PerkNote(f)
     if perks then L[#L + 1] = GREEN .. perks .. "|r" end
+    if f.untested then
+        L[#L + 1] = ORANGE .. "Untested lead|r" .. GRAY .. " - nobody has tracked this yet. Run a session and the numbers become real.|r"
+        if f.untestedNote then L[#L + 1] = f.untestedNote end
+    end
     if f.warning then L[#L + 1] = ORANGE .. f.warning .. "|r" end
     if f.reportedGPH then
         local model = ns.FarmPrediction(f, "model")
@@ -239,14 +252,30 @@ end
 
 local function routeText(f)
     local L = {}
+    local route = ns.Route.For(f.id)
+    local recording = ns.Route.Recording()
+    if recording and recording.farm == f.id then
+        L[#L + 1] = GREEN .. "Recording your route|r - " .. #recording.pts .. " points so far. Run your loop; it stops when you're back at the start."
+    elseif route then
+        L[#L + 1] = GREEN .. "Your route:|r " .. #route.pts .. " points, a " .. ns.FormatDuration(route.secs or 0) .. " loop. Waypoint puts it on your maps."
+    end
     if f.steps then
         for i, s in ipairs(f.steps) do L[#L + 1] = GOLD .. i .. ".|r " .. s end
     elseif f.spots then
-        L[1] = "Circle these spots (Waypoint marks them all):"
-        for i, p in ipairs(f.spots) do L[#L + 1] = "  " .. i .. ".  " .. p[1] .. ", " .. p[2] end
+        L[#L + 1] = (f.type == "fish" and "Loop these spots" or "Circle these camps") .. " - Waypoint puts them all on your world map and minimap; the pin moves to the next one as you reach each:"
+        local n = #f.spots
+        for i = 1, math.min(n, 8) do local p = f.spots[i]; L[#L + 1] = "  " .. i .. ".  " .. p[1] .. ", " .. p[2] end
+        if n > 8 then L[#L + 1] = GRAY .. "  ...and " .. (n - 8) .. " more on your map." .. "|r" end
+        if f.livePools then L[#L + 1] = GRAY .. "About " .. f.livePools .. " of these have a pool up at once; a fished-out pool comes back at another spot after " .. (f.respawnMin or 3) .. " min.|r" end
+        if f.type == "mob" and f.mobs then
+            L[#L + 1] = "Kill:"
+            for i, m in ipairs(f.mobs) do if i > 4 then break end local d = ns.Mobs.ByName(m)
+                L[#L + 1] = "  " .. m .. (d and (GRAY .. "  ~" .. money(d.v) .. "/kill|r") or "") .. ((d and d.t) and (ORANGE .. "  " .. d.t .. "|r") or "") end
+        end
     elseif f.type == "mob" then
-        L[1] = "Kill, in order of value:"
-        for i, m in ipairs(f.mobs or {}) do L[#L + 1] = "  " .. i .. ".  " .. m end
+        L[#L + 1] = "Kill, in order of how many you'll get (coin on their nameplate while the farm runs):"
+        for i, m in ipairs(f.mobs or {}) do local d = ns.Mobs.ByName(m)
+            L[#L + 1] = "  " .. i .. ".  " .. m .. (d and (GRAY .. "  ~" .. money(d.v) .. "/kill|r") or "") .. ((d and d.t) and (ORANGE .. "  " .. d.t .. "|r") or "") end
         if f.x then L[#L + 1] = GRAY .. "Camp center: " .. f.x .. ", " .. f.y .. "|r" end
     elseif f.type == "herb" or f.type == "ore" then
         L[1] = "Loop the zone on your mount. Main nodes:"
@@ -311,6 +340,19 @@ local function buildCard(parent)
     c.way:SetPoint("LEFT", c.start, "RIGHT", 4, 0)
     c.macro = Button(c, "Target macro", 104, function() if selected then ns.Macros.Create(selected) end end)
     c.macro:SetPoint("LEFT", c.way, "RIGHT", 4, 0)
+    -- route tab: record / stop / delete your own loop
+    c.rec = Button(c, "Record route", 110, function()
+        if not selected then return end
+        local r = ns.Route.Recording()
+        if r then ns.Route.Stop() else
+            if not (ns.Session.current and ns.Session.current.farm == selected.id) and ns.Map then ns.Map.SetFarm(selected) end
+            ns.Route.Start(selected)
+        end
+        UI.Refresh()
+    end, 20)
+    c.rec:SetPoint("BOTTOMLEFT", 8, 34)
+    c.clr = Button(c, "Delete route", 100, function() if selected then ns.Route.Clear(selected.id) end end, 20)
+    c.clr:SetPoint("LEFT", c.rec, "RIGHT", 4, 0)
     return c
 end
 
@@ -324,7 +366,7 @@ local function fillCard(f)
     c.bigNote:SetText(note)
     c.chips:SetText(chips(f))
     local tab = ns.db.ui.cardTab or "overview"
-    if tab == "route" and not (f.steps or f.spots or f.mobs) then tab = "overview" end
+    if tab == "route" and not (f.steps or f.spots or f.mobs or f.map) then tab = "overview" end
     for k, b in pairs(c.tabs) do if k == tab then b:LockHighlight() else b:UnlockHighlight() end end
     for _, r in ipairs(c.loot) do r:Hide() end
     if tab == "loot" then
@@ -355,6 +397,10 @@ local function fillCard(f)
     else
         c.text:SetText(overviewText(f))
     end
+    local onRoute = tab == "route"
+    local rec = ns.Route.Recording()
+    c.rec:SetShown(onRoute and f.map ~= nil); c.clr:SetShown(onRoute and ns.Route.For(f.id) ~= nil and not rec)
+    c.rec:SetText(rec and "Stop recording" or "Record route")
     local running = ns.Session.current
     c.start:SetText(running and "Stop farm" or "Start farm")
     c.start:SetEnabled(running ~= nil or f ~= nil)
@@ -546,8 +592,9 @@ local function fillHistoryCard(r)
     L[#L + 1] = "Earned " .. WHITE .. ns.Coins(r.value or 0) .. "|r" .. GRAY .. "  (coin " .. money(r.coin) .. ")|r"
     L[#L + 1] = string.format("%d %s  %s(%.0f/h)|r", ns.Session.Units(r), ns.Session.UnitName(r), GRAY, ns.Session.PerHour(ns.Session.Units(r), r))
     local f = ns.FindFarm(r.farm)
-    local pred = f and ns.FarmPrediction(f)
-    if pred and pred > 0 then L[#L + 1] = GRAY .. "Shmoney expected " .. money(pred) .. "/h for this farm.|r" end
+    local lo, hi = nil, nil
+    if f then lo, hi = ns.FarmRange(f) end
+    if lo then L[#L + 1] = GRAY .. "Shmoney expected " .. ns.RangeText(lo, hi, money) .. "/h for this farm.|r" end
     local top = ns.Session.TopItems(r, 6)
     if #top > 0 then
         L[#L + 1] = " "; L[#L + 1] = GOLD .. "Best loot|r" .. GRAY .. " (today's prices)|r"
@@ -560,6 +607,81 @@ local function fillHistoryCard(r)
         L[#L + 1] = " "; L[#L + 1] = GOLD .. "You on this farm|r"
         L[#L + 1] = string.format("  %d sessions  -  best %s/h  -  average %s/h", rec.n, money(rec.best), money(rec.avg))
         L[#L + 1] = GRAY .. "  Latest: " .. table.concat(recent, ", ") .. "|r"
+    end
+    k.text:SetText(table.concat(L, "\n"))
+end
+
+-- ------------------------------------------------------------------ guild leaderboard
+local CLASS_HEX = { WARRIOR = "c79c6e", PALADIN = "f58cba", HUNTER = "abd473", ROGUE = "fff569", PRIEST = "ffffff",
+    SHAMAN = "0070de", MAGE = "69ccf0", WARLOCK = "9482c9", DRUID = "ff7d0a" }
+local function classColor(name, cls) return "|cff" .. (CLASS_HEX[cls or ""] or "d0d0d0") .. name .. "|r" end
+local function hours(secs) return string.format("%.1f", (secs or 0) / 3600) end
+
+local function guildRows()
+    local period, sort = ns.db.ui.lbPeriod or "week", ns.db.ui.lbSort or "gph"
+    local q = guildSearch and guildSearch:GetText() or ""
+    local out = {}
+    local function hi(key, text) return (sort == key and WHITE or GRAY) .. text .. "|r" end
+    for i, r in ipairs(ns.Guild.Table(period, sort, q)) do
+        out[#out + 1] = { item = r, cells = { tostring(i), classColor(r.name, r.class) .. (r.me and (GRAY .. " (you)|r") or ""),
+            hi("gph", r.gph > 0 and lmoney(r.gph) or "-"), hi("farmed", lmoney(r.farmed)), hi("hours", hours(r.secs)),
+            GRAY .. ns.ShortFarmName(r.farm ~= "" and r.farm or "-") .. "|r",
+            r.me and (GRAY .. "now|r") or (GRAY .. ns.FormatAge(time() - ((r.e and r.e.seen) or time())) .. "|r") } }
+    end
+    return out
+end
+
+local function buildGuildCard(parent)
+    local c = Panel(parent)
+    c:SetSize(CARD_W, ROWS * ROW_H + ROW_H + 2)
+    c:SetPoint("TOPLEFT", 14 + LIST_W + 8, -88)
+    c.title = Label(c, "", "GameFontNormal"); c.title:SetPoint("TOPLEFT", 8, -8); c.title:SetWidth(CARD_W - 16); c.title:SetWordWrap(false)
+    c.sub = Label(c, "", "GameFontDisableSmall"); c.sub:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -2); c.sub:SetWidth(CARD_W - 16)
+    c.big = Label(c, "", "GameFontNormalHuge"); c.big:SetPoint("TOPLEFT", c.sub, "BOTTOMLEFT", 0, -6)
+    c.bigNote = Label(c, "", "GameFontDisableSmall"); c.bigNote:SetPoint("LEFT", c.big, "RIGHT", 8, -2)
+    c.text = Label(c, "", "GameFontHighlightSmall")
+    c.text:SetPoint("TOPLEFT", 10, -80); c.text:SetWidth(CARD_W - 20); c.text:SetJustifyV("TOP"); c.text:SetSpacing(3)
+    c.share = Button(c, "", 130, function() ns.Guild.SetSharing(not ns.Guild.Sharing()) end)
+    c.share:SetPoint("BOTTOMLEFT", 8, 8)
+    c.ask = Button(c, "Refresh", 80, function() ns.Guild.Request(); UI.Refresh() end)
+    c.ask:SetPoint("LEFT", c.share, "RIGHT", 4, 0)
+    return c
+end
+
+local function fillGuildCard(r)
+    local k = guildCard
+    k.share:SetText(ns.Guild.Sharing() and "Sharing: on" or "Sharing: off")
+    if not (IsInGuild and IsInGuild()) then
+        k.title:SetText("Not in a guild"); k.sub:SetText(""); k.big:SetText(""); k.bigNote:SetText("")
+        k.text:SetText("Join a guild: everyone in it running Shmoney shows up here, ranked by gold per hour, gold farmed and hours, this week and all time.")
+        return
+    end
+    if not r then
+        k.title:SetText("No one yet"); k.sub:SetText(""); k.big:SetText(""); k.bigNote:SetText("")
+        k.text:SetText("Guildmates show up once they run Shmoney 1.0.1+ and log in. Refresh asks everyone online for their numbers.")
+        return
+    end
+    local e = r.e or {}
+    k.title:SetText(classColor(r.name, r.class) .. (r.me and (GRAY .. " (you)|r") or ""))
+    k.sub:SetText(r.me and "your numbers, as your guild sees them" or ("last heard " .. ns.FormatAge(time() - (e.seen or time())) .. " ago"))
+    local weekly = e.week == ns.Guild.Week()
+    k.big:SetText(GREEN .. money(weekly and e.wb or 0) .. "/h|r"); k.bigNote:SetText("best this week")
+    local function fname(id) local f = id and ns.FindFarm(id); return f and ns.ShortFarmName(f.name) or "-" end
+    local L = {
+        GOLD .. "This week|r",
+        "  Best: " .. WHITE .. money(weekly and e.wb or 0) .. "/h|r " .. GRAY .. (weekly and fname(e.wbf) or "") .. "|r",
+        "  Farmed: " .. WHITE .. money(weekly and e.wt or 0) .. "|r  in " .. ns.FormatDuration(math.floor(weekly and e.ws or 0)),
+        " ",
+        GOLD .. "All time|r",
+        "  Best: " .. WHITE .. money(e.ab or 0) .. "/h|r " .. GRAY .. fname(e.abf) .. "|r",
+        "  Farmed: " .. WHITE .. money(e.at or 0) .. "|r  in " .. ns.FormatDuration(math.floor(e.as or 0)),
+    }
+    local farms = {}
+    for id, g in pairs(e.farms or {}) do farms[#farms + 1] = { id, g } end
+    table.sort(farms, function(a, b) return a[2] > b[2] end)
+    if #farms > 0 then
+        L[#L + 1] = " "; L[#L + 1] = GOLD .. "Best farms|r"
+        for i, x in ipairs(farms) do if i > 6 then break end L[#L + 1] = "  " .. fname(x[1]) .. "  " .. WHITE .. money(x[2]) .. "/h|r" end
     end
     k.text:SetText(table.concat(L, "\n"))
 end
@@ -593,15 +715,19 @@ local function build()
     local tx = 14
     for _, t in ipairs({ { "farms", "Farms" }, { "crafting", "Crafting" }, { "history", "History" } }) do
         local b = Button(frame, t[2], 66, function() setTab(t[1]) end, 24)
-        b:SetPoint("TOPLEFT", tx, -28); tabs[t[1]] = b; tx = tx + 68
+        b:SetPoint("TOPLEFT", tx, -28); tabs[t[1]] = b; tx = tx + b:GetWidth() + 2
     end
+    -- the leaderboard sits on its own at the right end of the tab row
+    local lb = Button(frame, "Leaderboard", 104, function() setTab("guild") end, 24)
+    lb:SetPoint("TOPRIGHT", -16, -28); tabs.guild = lb
+    local filterX = tx + 10
 
     -- FARMS view
     local fv = CreateFrame("Frame", nil, frame); fv:SetAllPoints(); views.farms = fv
-    local x = 220
+    local x = filterX
     for _, t in ipairs(TYPES) do
-        local b = Button(fv, t[2], 68, function() ns.db.settings.filterType = t[1]; FauxScrollFrame_SetOffset(farmList.scroll, 0); UI.Refresh() end, 22)
-        b:SetPoint("TOPLEFT", x, -29); typeButtons[t[1]] = b; x = x + 70
+        local b = Button(fv, t[2], 64, function() ns.db.settings.filterType = t[1]; FauxScrollFrame_SetOffset(farmList.scroll, 0); UI.Refresh() end, 22)
+        b:SetPoint("TOPLEFT", x, -29); typeButtons[t[1]] = b; x = x + b:GetWidth() + 2
     end
     search = CreateFrame("EditBox", nil, fv, "InputBoxTemplate")
     search:SetSize(160, 20); search:SetPoint("TOPLEFT", 22, -60); search:SetAutoFocus(false)
@@ -616,19 +742,19 @@ local function build()
         UI.Refresh()
     end)
     sortBtn:SetPoint("TOPLEFT", 432, -58)
-    farmList = List(fv, "ShmoneyFarmScroll", { { "", 16 }, { "Type", 36 }, { "Farm", 210 }, { "Zone", 118 }, { "Lvl", 46, "CENTER" }, { "g/h", 62, "RIGHT" }, { "You", 58, "RIGHT" } },
+    farmList = List(fv, "ShmoneyFarmScroll", { { "", 16 }, { "Type", 36 }, { "Farm", 196 }, { "Zone", 136 }, { "Lvl", 42, "CENTER" }, { "g/h", 62, "RIGHT" }, { "You", 58, "RIGHT" } },
         function(f) selected = f; UI.Refresh() end)
     farmList.onFavorite = function(f) toggleFav(f.id) end
     card = buildCard(fv)
 
     -- CRAFTING view
     local cv = CreateFrame("Frame", nil, frame); cv:SetAllPoints(); views.crafting = cv
-    x = 220
+    x = filterX
     local profs = { { "all", "All" } }
     for _, p in ipairs(ns.Crafts.PROFESSIONS) do profs[#profs + 1] = { p, ns.Crafts.SHORT[p] } end
     for _, p in ipairs(profs) do
         local b = Button(cv, p[2], 46, function() ns.db.settings.craftProf = p[1]; FauxScrollFrame_SetOffset(craftList.scroll, 0); UI.Refresh() end, 22)
-        b:SetPoint("TOPLEFT", x, -29); profButtons[p[1]] = b; x = x + 48
+        b:SetPoint("TOPLEFT", x, -29); profButtons[p[1]] = b; x = x + b:GetWidth() + 2
     end
     craftSearch = CreateFrame("EditBox", nil, cv, "InputBoxTemplate")
     craftSearch:SetSize(130, 20); craftSearch:SetPoint("TOPLEFT", 22, -60); craftSearch:SetAutoFocus(false)
@@ -668,6 +794,29 @@ local function build()
         function(r) selectedSession = r; UI.Refresh() end)
     histCard = buildHistoryCard(hv)
 
+    -- GUILD view
+    local gv = CreateFrame("Frame", nil, frame); gv:SetAllPoints(); views.guild = gv
+    periodBtn = Button(gv, "", 110, function()
+        ns.db.ui.lbPeriod = (ns.db.ui.lbPeriod or "week") == "week" and "all" or "week"
+        FauxScrollFrame_SetOffset(guildList.scroll, 0); UI.Refresh()
+    end)
+    periodBtn:SetPoint("TOPLEFT", 400, -58)
+    lbSortBtn = Button(gv, "", 130, function()
+        local cur = ns.db.ui.lbSort or "gph"
+        for i, v in ipairs(ns.Guild.SORTS) do if v[1] == cur then ns.db.ui.lbSort = ns.Guild.SORTS[(i % #ns.Guild.SORTS) + 1][1]; break end end
+        FauxScrollFrame_SetOffset(guildList.scroll, 0); UI.Refresh()
+    end)
+    lbSortBtn:SetPoint("LEFT", periodBtn, "RIGHT", 4, 0)
+    guildSearch = CreateFrame("EditBox", nil, gv, "InputBoxTemplate")
+    guildSearch:SetSize(160, 20); guildSearch:SetPoint("TOPLEFT", 22, -60); guildSearch:SetAutoFocus(false)
+    guildSearch:SetScript("OnTextChanged", function() if guildList then FauxScrollFrame_SetOffset(guildList.scroll, 0); UI.Refresh() end end)
+    guildSearch:SetScript("OnEscapePressed", guildSearch.ClearFocus)
+    local gl = Label(gv, "player or farm", "GameFontDisableSmall"); gl:SetPoint("LEFT", guildSearch, "RIGHT", 6, 0)
+    guildList = List(gv, "ShmoneyGuildScroll", { { "#", 24 }, { "Player", 122 }, { "Best g/h", 74, "RIGHT" }, { "Farmed", 74, "RIGHT" },
+        { "Hours", 48, "RIGHT" }, { "Best farm", 152 }, { "Seen", 52, "RIGHT" } },
+        function(r) selectedMember = r; UI.Refresh() end)
+    guildCard = buildGuildCard(gv)
+
     -- bottom bar
     local exp = Button(frame, "Export sessions", 120, function() UI.ShowExport(false) end)
     exp:SetPoint("BOTTOMLEFT", 16, 12)
@@ -704,6 +853,22 @@ function UI.Refresh()
         for _, r in ipairs(ns.db.sessions) do secs = secs + (r.active or 0); value = value + (r.value or 0) end
         statusText:SetText(string.format("%d sessions  -  %s tracked  -  %s earned  -  %s/h overall", #ns.db.sessions,
             ns.FormatDuration(secs), money(value), money(secs > 0 and value * 3600 / secs or 0)))
+        return
+    end
+    if tab == "guild" then
+        periodBtn:SetText((ns.db.ui.lbPeriod or "week") == "week" and "This week" or "All time")
+        for _, v in ipairs(ns.Guild.SORTS) do if v[1] == (ns.db.ui.lbSort or "gph") then lbSortBtn:SetText("Sort: " .. v[2]) end end
+        local rows = guildRows()
+        guildList.data = rows
+        local keep
+        for _, r in ipairs(rows) do if selectedMember and r.item.name == selectedMember.name then keep = r.item end end
+        selectedMember = keep or (rows[1] and rows[1].item)
+        guildList.current = selectedMember
+        guildList:Update(selectedMember)
+        fillGuildCard(selectedMember)
+        local n = #ns.Guild.Members() - 1
+        statusText:SetText(string.format("%d guildmate%s sharing  -  week resets in %s  -  only sessions of 15+ min count for best g/h",
+            n, n == 1 and "" or "s", ns.FormatDuration(math.max(0, ns.Guild.WeekEnds() - time()))))
         return
     end
     if tab == "crafting" then
@@ -889,7 +1054,7 @@ local aboutFrame
 function UI.ShowAbout()
     if not aboutFrame then
         local f = CreateFrame("Frame", "ShmoneyAbout", UIParent, "BasicFrameTemplateWithInset")
-        f:SetSize(400, 370); f:SetPoint("CENTER", 0, 40); f:SetFrameStrata("DIALOG")
+        f:SetSize(400, 400); f:SetPoint("CENTER", 0, 40); f:SetFrameStrata("DIALOG")
         f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
         f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
         tinsert(UISpecialFrames, "ShmoneyAbout")
@@ -908,6 +1073,8 @@ function UI.ShowAbout()
             "Export your sessions and post the codes. Real runs beat the model.",
             "Shmoney also counts what each mob drops, so new zones can get",
             "farms. That stays on your PC unless you export it. No names.",
+            "The Leaderboard shares your gold numbers with your guild only",
+            "(hidden addon channel). Turn it off with the Sharing button.",
             " ",
             GOLD .. "Credits|r",
             "World data: vMaNGOS (GPL-2.0). Zone maps: wago.tools.",

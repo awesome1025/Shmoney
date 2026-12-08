@@ -115,8 +115,9 @@ check("active time counts", rec.active == 30, rec.active)
 ns.Session.TogglePause(); W.Tick(10)
 W.Fire("CHAT_MSG_MONEY", "You loot 3 Silver")
 check("paused: no time, no loot", rec.active == 30 and rec.coin == 300, rec.active .. " " .. rec.coin)
-ns.Session.TogglePause(); W.afk = true; W.Tick(10); W.afk = false
+ns.Session.TogglePause(); rec.lastEarn = rec.active; W.afk = true; W.Tick(10); W.afk = false
 check("AFK time excluded", rec.active == 30, rec.active)
+check("manual pause is separate from AFK", not rec.paused)
 W.Tick(3570)
 check("per-hour math", math.abs(ns.Session.PerHour(rec.kills, rec) - 2) < 1e-9, ns.Session.PerHour(rec.kills, rec))
 TSM[7080] = 50000; INFO[7080] = { 400, 7, "" }; reprice()
@@ -140,7 +141,7 @@ W.gametime = W.gametime + 30
 W.Fire("LOOT_OPENED")
 W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:2589::::|h[Linen Cloth]|h|r.")
 check("later corpse loot tagged as mob", rec.itemsBy.mob[2589] == 1)
-ns.Session.OnSpellSucceeded("Fishing"); W.Fire("LOOT_OPENED")
+W.Fire("LOOT_CLOSED"); ns.Session.OnSpellSucceeded("Fishing"); W.Fire("LOOT_OPENED")
 check("a fishing catch is counted when the loot window opens", rec.gathers.fish == 1)
 ns.Session.Stop(true)
 check("discard saves nothing", #ns.db.sessions == 1)
@@ -171,6 +172,72 @@ local bd = ns.Prices.Breakdown({ [1] = 2, [4] = 3 })
 check("breakdown splits AH and vendor values, vendor floor", bd.ah == 1900 and bd.vendor == 75 and bd.floor == 175 and bd.items == 5,
     bd.ah .. " " .. bd.vendor .. " " .. bd.floor .. " " .. bd.items)
 
+print("Instance sessions (new raids, 5-man trash)")
+do
+    if ns.Session.current then ns.Session.Stop(true) end
+    local realSessions, wasIn = ns.db.sessions, W.inInstance
+    ns.db.sessions, W.inInstance = {}, false
+    local before = 0
+    local realIn = IsInInstance
+    IsInInstance = function() if W.inInstance then return true, W.instKind or "raid" end return false, "none" end
+    GetInstanceInfo = function() return "Molten Depths", "raid", 9, "40 Player", 40, 0, false, 9999 end
+    W.group = 25; GetNumGroupMembers = function() return W.group end
+    -- an open-world session is running, then you zone into the raid
+    ns.Session.OnSpellSucceeded("Fishing"); W.lootSources = { "GameObject-0-1-1-1-35591-00009" }; W.Fire("LOOT_OPENED"); W.Fire("LOOT_CLOSED"); W.lootSources = nil
+    W.Tick(120)
+    W.inInstance = true; W.Fire("ZONE_CHANGED_NEW_AREA")
+    check("zoning into a raid ends the open-world auto session", ns.Session.current == nil and #ns.db.sessions == before + 1, #ns.db.sessions)
+    targetDies("Creature-0-1-1-1-99001-0000AA01", "Molten Hound")
+    local r = ns.Session.current
+    check("first kill in the raid starts that raid's session", r and r.farm == "instance:9999" and r.farmName == "Molten Depths (raid)" and r.instance.kind == "raid", r and r.farm)
+    W.group = 32; W.Tick(90)
+    check("...it keeps the biggest group size", r.group == 32, r.group)
+    W.Fire("ZONE_CHANGED_NEW_AREA") -- a new area inside the same raid
+    check("moving around inside the raid keeps the session", ns.Session.current == r)
+    local p = ns.Export.Payload(r)
+    check("its code says which instance and group size", p.farm == "instance:9999" and p.instance.name == "Molten Depths" and p.group == 32)
+    W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA")
+    check("leaving the raid ends and saves it", ns.Session.current == nil and ns.db.sessions[#ns.db.sessions].farm == "instance:9999")
+    IsInInstance, GetInstanceInfo, GetNumGroupMembers, W.group, W.target = realIn, nil, nil, nil, nil
+    ns.db.sessions, W.inInstance = realSessions, wasIn
+end
+
+print("Fits me: gathering skills")
+local wreck = ns.FindFarm("fish:floating-wreckage:feralas")
+local herbF; for _, f in ipairs(ns.Farms()) do if f.type == "herb" and (f.skillReq or 0) > 100 then herbF = f; break end end
+check("no skill readable: fishing and herb farms still show", ns.FitsPlayer(wreck) and ns.FitsPlayer(herbF))
+-- the skill tab with Secondary Skills folded away: Fishing 300 sits under the collapsed header
+local lines = { { "Professions", true, true }, { "Leatherworking", false, false, 250, 0, 0 },
+    { "Secondary Skills", true, false }, { "Fishing", false, false, 300, 0, 25 } }
+local function visible() local v = {}; local hide = false
+    for _, l in ipairs(lines) do if l[2] then v[#v + 1] = l; hide = not l[3] elseif not hide then v[#v + 1] = l end end return v end
+GetNumSkillLines = function() return #visible() end
+GetSkillLineInfo = function(i) local l = visible()[i]; if l then return l[1], l[2], l[3], l[4], nil, l[6] end end
+ExpandSkillHeader = function(i) visible()[i][3] = true end
+CollapseSkillHeader = function(i) visible()[i][3] = false end
+ns.SkillLinesReset()
+check("fishing read through a collapsed header (300 + 25 lure)", ns.Legacy.FishingSkill() == 325, ns.Legacy.FishingSkill())
+check("...and the header is folded back the way it was", lines[3][3] == false)
+check("fishing 300 fits the trunk wreckage", ns.FitsPlayer(wreck))
+lines[4][4], lines[4][6] = 150, 0; ns.SkillLinesReset()
+check("fishing 150 doesn't (the zone needs 205)", not ns.FitsPlayer(wreck))
+check("skills readable and no Herbalism: herb farms hidden", not ns.FitsPlayer(herbF))
+local expands = 0; local realExpand = ExpandSkillHeader
+ExpandSkillHeader = function(i) expands = expands + 1; realExpand(i) end
+ns.SkillLinesReset(); lines[3][3] = false
+for _, f in ipairs(ns.Farms()) do ns.FitsPlayer(f) end
+check("the farm list reads your skills once, not once per farm", expands == 1, expands)
+GetNumSkillLines, GetSkillLineInfo, ExpandSkillHeader, CollapseSkillHeader = nil, nil, nil, nil
+ns.SkillLinesReset()
+
+print("Expected g/h range")
+local lo, hi = ns.FarmRange(wreck)
+local pred, rare = ns.FarmPrediction(wreck)
+check("range: low under the model, high includes rare drops", lo and lo <= pred * ns.RANGE_LOW + 1 and hi >= pred, tostring(lo) .. " " .. tostring(hi) .. " " .. pred)
+check("range text from 10g: whole gold, one icon", ns.RangeText(180000, 310000) == "18-31" .. ns.GOLD_ICON, ns.RangeText(180000, 310000))
+local rep; for _, f in ipairs(ns.Farms()) do if f.reportedGPH then rep = f; break end end
+if rep then local a, b = ns.FarmRange(rep); check("reported ranges are used as they are", a == rep.reportedGPH[1] * 10000 and b == rep.reportedGPH[2] * 10000) end
+
 print("Solo dungeon routes")
 local rogue, mara
 for _, f in ipairs(ns.Farms()) do
@@ -184,11 +251,17 @@ check("full clears only for low-level dungeons, done at 60", (function() for _, 
     local hi = tonumber((f.requires[1] or ""):match("mobs %d+%-(%d+)")); if f.lvlMin ~= 60 or not hi or hi > 50 then return false end end end return true end)())
 check("reported range is the headline for researched routes", rogue.reportedGPH and ns.FarmPrediction(rogue) == 500000 and ns.FarmPrediction(rogue, "model") > 0,
     tostring(ns.FarmPrediction(rogue)))
-local wreck; for _, f in ipairs(ns.Farms()) do if f.name:find("Wreckage") then wreck = f; break end end
+local wreck; for _, f in ipairs(ns.Farms()) do if f.pool == "floating-wreckage" then wreck = f; break end end
 check("Floating Wreckage pools valued by trunk contents", wreck and ns.FarmPrediction(wreck) > 50000, wreck and ns.FarmPrediction(wreck))
 check("contents value used for boxes in predictions", ns.PredictValue(21228) > 1000, ns.PredictValue(21228))
 local pool; for _, f in ipairs(ns.Farms()) do if f.id:find("elemental%-water") then pool = f end end
-check("Azshara Elemental Water pools listed with spots", pool and pool.spots and #pool.spots == 7)
+check("Azshara Elemental Water pools listed with spots (two spawns 12 yards apart are one spot)", pool and pool.spots and #pool.spots == 6, pool and #pool.spots)
+check("Elemental Water warns its spots are unconfirmed", pool and pool.warning and pool.warning:find("Unconfirmed") ~= nil)
+local wz = {}
+for _, f in ipairs(ns.Farms()) do if f.pool == "floating-wreckage" then wz[f.zone] = f end end
+check("Floating Wreckage is a farm per zone", wz.Feralas and wz.Tanaris and wz.Azshara and wz["Stranglethorn Vale"] and true)
+check("old wreckage ids still resolve (Feralas, Azshara)", ns.FindFarm("fish:floating-wreckage:feralas") == wz.Feralas and ns.FindFarm("fish:floating-wreckage:azshara") == wz.Azshara)
+check("Azshara wreckage ranks below Feralas (fewer live pools)", ns.FarmPrediction(wz.Azshara) < ns.FarmPrediction(wz.Feralas))
 
 print("Legacy perks, layers, requirements")
 local LG = ns.Legacy
@@ -384,15 +457,21 @@ W.Tick(10)
 check("its clock runs right away", ar.active == 10, ar.active)
 W.Tick(400)
 check("no loot for a while: the clock keeps running", ar.active == 410, ar.active)
-W.afk = true; W.Tick(30); W.afk = false
-check("AFK: the clock stops at once", ar.active == 410, ar.active)
+W.afk = true; W.Tick(30)
+check("AFK: the clock stops, and the idle minutes before it come off", ar.active == 110 and ar.afk, ar.active)
+check("AFK: it is not a manual pause", not ar.paused)
+W.afk = false; W.Tick(10)
+check("AFK: back again, the clock carries on by itself", ar.active == 120 and not ar.afk, ar.active)
+ns.Session.TogglePause(); W.afk = true; W.Tick(5); W.afk = false; W.Tick(5)
+check("manual pause: coming back from AFK doesn't resume it", ar.paused and ar.active == 120, ar.active)
+ns.Session.TogglePause()
 -- a bug in the kill check or the tracker must never freeze the clock
 local realCheck, realRefresh = ns.Session.CheckTarget, ns.HUD.Refresh
 ns.Session.CheckTarget = function() error("boom") end
 ns.HUD.Refresh = function() error("bang") end
 W.Tick(10)
 ns.Session.CheckTarget, ns.HUD.Refresh = realCheck, realRefresh
-check("errors elsewhere don't stop the clock", ar.active == 420, ar.active)
+check("errors elsewhere don't stop the clock", ar.active == 130, ar.active)
 check("errors are kept for /shmoney debug", ns.db.errors and #ns.db.errors == 2 and ns.db.errors[1].msg:find("boom") ~= nil,
     ns.db.errors and ns.db.errors[1] and ns.db.errors[1].msg)
 ns.db.errors = nil
@@ -400,6 +479,37 @@ ns.Session.Stop(true)
 ns.Session.OnSpellSucceeded("Fishing"); W.lootSources = { "GameObject-0-1-1-1-1-1" }; W.Fire("LOOT_OPENED")
 check("a catch auto-starts a fishing session", ns.Session.current and ns.Session.current.farmType == "fish" and ns.Session.current.gathers.fish == 1)
 ns.Session.Stop(true); W.lootSources = nil
+-- a bobber can sit in the water 20+ seconds: the catch still counts, and its loot isn't mob loot
+ns.Session.Start(ns.FindFarm("fish:floating-wreckage:feralas"))
+local fr = ns.Session.current
+ns.Session.OnSpellSucceeded("Fishing"); W.Tick(18)
+W.lootSources = { "GameObject-0-1-1-1-35591-00001" }; W.Fire("LOOT_OPENED")
+check("a catch 18s after the cast counts (loot from the bobber)", fr.gathers.fish == 1, fr.gathers.fish)
+check("...and it isn't counted as a kill", fr.kills == 0, fr.kills)
+W.Tick(40); W.Fire("LOOT_OPENED")
+check("the bobber alone says it's a catch, even long after the cast", fr.gathers.fish == 2, fr.gathers.fish)
+ns.Session.OnSpellSucceeded("Fishing"); W.lootSources = { "Creature-0-1-1-1-7106-0000AB01" }; W.Fire("LOOT_OPENED")
+check("looting a corpse while your line is out isn't a catch", fr.gathers.fish == 2, fr.gathers.fish)
+W.Fire("LOOT_CLOSED"); W.realZone = "Tanaris"; W.lootSources = { "GameObject-0-1-1-1-35591-00002" }; W.Fire("LOOT_OPENED")
+check("fishing wreckage in another zone moves the session to that zone's farm", fr.farm == "fish:floating-wreckage:tanaris", fr.farm)
+W.realZone = nil; W.lootSources = nil
+ns.Session.Stop(true)
+-- fast auto loot (Leatrix Plus, ForeverFishing...): LOOT_READY, sometimes no LOOT_OPENED, sometimes no window at all
+ns.Session.Start(ns.FindFarm("fish:floating-wreckage:feralas")); fr = ns.Session.current
+local function trunkMsg() W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:21228::::|h[Mithril Bound Trunk]|h|r.") end
+W.lootSources = { "GameObject-0-1-1-1-35591-00003" }
+ns.Session.OnSpellSucceeded("Fishing"); W.Tick(5); W.Fire("LOOT_READY"); W.Fire("LOOT_OPENED"); trunkMsg(); W.Fire("LOOT_CLOSED")
+check("fast loot: LOOT_READY + LOOT_OPENED for one catch counts once", fr.gathers.fish == 1, fr.gathers.fish)
+ns.Session.OnSpellSucceeded("Fishing"); W.Tick(5); W.Fire("LOOT_READY"); trunkMsg(); W.Fire("LOOT_CLOSED")
+check("fast loot: a catch with only LOOT_READY still counts", fr.gathers.fish == 2, fr.gathers.fish)
+W.lootSources = nil; W.Tick(2)
+ns.Session.OnSpellSucceeded("Fishing"); W.Tick(8); trunkMsg(); W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:3820::::|h[Stranglekelp]|h|r.")
+check("no loot window at all: the fished loot still counts one catch", fr.gathers.fish == 3, fr.gathers.fish)
+check("...and the loot is tagged as fishing", fr.itemsBy.fish[21228] == 3 and fr.itemsBy.fish[3820] == 1, fr.itemsBy.fish[21228])
+W.Tick(10); W.lootSources = { "Creature-0-1-1-1-7106-0000AB09" }; W.Fire("LOOT_READY"); W.Fire("LOOT_OPENED")
+W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:2589::::|h[Linen Cloth]|h|r."); W.Fire("LOOT_CLOSED"); W.lootSources = nil
+check("a corpse after fishing is mob loot, not a catch", fr.gathers.fish == 3 and fr.itemsBy.mob[2589] == 1, fr.gathers.fish)
+ns.Session.Stop(true)
 
 print("Farm detection")
 W.realZone = "Blasted Lands"
@@ -452,6 +562,7 @@ W.lootSources, W.lootSlots, W.mapID, W.pos = nil, nil, nil, nil
 ns.Session.Stop(true)
 
 print("Money and names")
+check("Speckled Tastyfish worth its turn-in (20 = ~17s sack), not 0", ns.Prices.Value(19807) == 85, ns.Prices.Value(19807))
 check("coins: full form has gold, silver and copper icons", ns.Coins(12345):find("GoldIcon") and ns.Coins(12345):find("CopperIcon") and ns.Coins(12345):sub(1, 1) == "1")
 check("coins: 1.6g shows as 1 gold 60 silver", ns.ShortCoins(16000):match("^1|T.-GoldIcon.-|t 60|T.-SilverIcon") ~= nil, ns.ShortCoins(16000))
 check("coins: 100g+ shows gold only", not ns.ShortCoins(1234567):find("Silver"), ns.ShortCoins(1234567))
@@ -460,6 +571,102 @@ check("short farm names drop the zone but keep two-item names", ns.ShortFarmName
     and ns.ShortFarmName("Spider's Silk & Poisoned Spider Fang") == "Spider's Silk & Poisoned Spider Fang" and ns.ShortFarmName("Farming in Felwood") == "Farming in Felwood")
 check("dungeons use their nicknames", ns.ShortFarmName("Zul'Farrak: full clear at 60") == "ZF: full clear" and ns.ShortFarmName("Dire Maul North: Hunter tribute run") == "DM North: Hunter tribute run"
     and ns.ShortFarmName("Fishing: Stratholme (Eastern Plaguelands)") == "Fishing: Stratholme", ns.ShortFarmName("Zul'Farrak: full clear at 60"))
+
+print("Mob tips")
+local bl = ns.FindFarm("mob:blasted-lands:scorpok-stinger")
+local stinger = ns.MOBS[5988]
+check("mob notes: worth per kill for farm mobs, named", stinger and stinger.v > 0 and stinger.n == "Scorpok Stinger")
+check("mob notes: Shadowsworn flagged (stuns, packs)", ns.MOBS[6005] and ns.MOBS[6005].t and ns.MOBS[6005].t:find("stun") ~= nil)
+check("verdict: a farm's own mob is 'farm'", ns.Mobs.Verdict("Scorpok Stinger", stinger, bl) == "farm")
+check("verdict: a cheap mob next to the farm is 'skip'", ns.Mobs.Verdict("Some Rabbit", { v = 1 }, bl) == "skip")
+check("verdict: no farm running, no verdict", ns.Mobs.Verdict("Scorpok Stinger", stinger) == nil)
+local tl = ns.Mobs.TooltipLines("Creature-0-1-1-1-6005-0000AB09", "Shadowsworn Thug")
+check("tooltip: worth and a warning", #tl == 2 and tl[1][1]:find("a kill") and tl[2][1]:find("Careful"), tl[1] and tl[1][1])
+
+print("Map loop and routes")
+W.mapID = 1419; W.pos = { 0.10, 0.10 }
+ns.Map.SetFarm(bl)
+local pts = ns.Map.Points(bl)
+check("map: a farm's spots are the loop", pts and #pts == #bl.spots)
+local p1 = pts[1]
+W.pos = { p1[1] / 100, p1[2] / 100 }; ns.Map.nextIndex = 1; W.Tick(1)
+check("map: reaching the next spot marks it checked and moves on", ns.Map.visited[1] and ns.Map.nextIndex == 2, ns.Map.nextIndex)
+check("map: a checked spot is dim until its respawn", ns.Map.Dim(1, bl) > 0.5)
+W.pos = { 0.99, 0.99 }; W.Tick(400)
+check("map: ...and due again after it", ns.Map.Dim(1, bl) == 0)
+-- a coastline of pools is an open path: out to the end, then back
+local coast = ns.FindFarm("fish:floating-wreckage:feralas")
+check("map: Feralas wreckage is an open path along the coast", coast.openPath == true)
+ns.Map.SetFarm(coast)
+local cp, n = ns.Map.Points(coast), #coast.spots
+ns.Map.nextIndex, ns.Map.dir = n - 1, 1
+W.pos = { cp[n - 1][1] / 100, cp[n - 1][2] / 100 }; W.Tick(1)
+check("map: open path moves on to the last spot", ns.Map.nextIndex == n, ns.Map.nextIndex)
+W.pos = { cp[n][1] / 100, cp[n][2] / 100 }; W.Tick(1)
+check("map: ...and turns round there instead of jumping to spot 1", ns.Map.nextIndex == n - 1 and ns.Map.dir == -1, ns.Map.nextIndex)
+local ordered = true
+for i = 2, n do if math.abs(cp[i][2] - cp[i - 1][2]) > 6 then ordered = false end end
+check("map: generated spots follow the coast (no big jumps)", ordered)
+ns.Map.SetFarm(bl)
+-- record a loop: out east, north, back west to the start
+W.pos = { 0.40, 0.40 }
+ns.Route.Start(bl)
+local path = { {0.40,0.40},{0.42,0.40},{0.44,0.40},{0.46,0.40},{0.48,0.40},{0.50,0.40},{0.50,0.42},{0.50,0.44},{0.50,0.46},{0.48,0.46},{0.46,0.46},{0.44,0.46},{0.42,0.46},{0.40,0.46},{0.40,0.44},{0.40,0.42},{0.4005,0.4005} }
+for _, p in ipairs(path) do W.pos = p; W.Tick(5) end
+local saved = ns.Route.For(bl.id)
+check("route: back at the start closes and saves the loop", saved and ns.Route.Recording() == nil and #saved.pts >= 4, saved and #saved.pts)
+check("route: straight runs are simplified to their corners", saved and #saved.pts <= 8, saved and #saved.pts)
+check("route: the map follows your route instead of the farm's spots", select(3, ns.Map.Points(bl)) == true)
+ns.Route.Clear(bl.id)
+check("route: delete brings the farm's spots back", select(3, ns.Map.Points(bl)) == false)
+ns.Map.SetFarm(nil); W.mapID, W.pos = nil, nil
+
+print("Guild leaderboard")
+W.guild = "Shmoney Gang"
+check("week number: Tuesday 15:00 UTC starts a new week", ns.Guild.Week(486000 + 604800) == 1 and ns.Guild.Week(486000 + 604799) == 0)
+local msgs = ns.Guild.Encode({ week = 9, class = "MAGE", wb = 500000, wbf = "mob:a", wt = 900000, ws = 7200, at = 2000000, as = 36000, ab = 600000, abf = "mob:b", farms = { ["mob:a"] = 500000, ["fish:b"] = 300000 } })
+check("guild: every message fits WoW's 255 bytes", (function() for _, m in ipairs(msgs) do if #m > 254 then return false end end return #msgs == 2 end)())
+local st = {}
+for _, m in ipairs(msgs) do ns.Guild.Receive(m, "Bob-Realm", st) end
+check("guild: summary + per-farm bests arrive", st["Bob-Realm"] and st["Bob-Realm"].wb == 500000 and st["Bob-Realm"].farms["fish:b"] == 300000 and st["Bob-Realm"].class == "MAGE")
+ns.Guild.Receive("X|1", "Bob-Realm", st)
+check("guild: opting out drops you from their boards", st["Bob-Realm"] == nil)
+local gs = ns.Guild.Store()
+for _, m in ipairs(ns.Guild.Encode({ week = ns.Guild.Week(), class = "ROGUE", wb = 9000000, wbf = "mob:blasted-lands:scorpok-stinger", wt = 1, ws = 1, at = 5, as = 5, ab = 9000000, farms = { ["mob:blasted-lands:scorpok-stinger"] = 9000000 } })) do ns.Guild.Receive(m, "Ann-Realm", gs) end
+for _, m in ipairs(ns.Guild.Encode({ week = ns.Guild.Week() - 1, class = "WARRIOR", wb = 99000000, wt = 99000000, ws = 99, at = 99000000, as = 99, ab = 99000000, farms = {} })) do ns.Guild.Receive(m, "Old-Realm", gs) end
+local wk = ns.Guild.Table("week", "gph")
+check("leaderboard: this week by best g/h, highest first, realm dropped", wk[1] and wk[1].name == "Ann" and wk[1].gph == 9000000, wk[1] and wk[1].name)
+check("leaderboard: last week's numbers don't show this week", (function() for _, r in ipairs(wk) do if r.name == "Old" then return false end end return true end)())
+local all = ns.Guild.Table("all", "farmed")
+check("leaderboard: all time keeps them, sorted by farmed", all[1].name == "Old" and all[1].farmed == 99000000)
+check("leaderboard: every row has g/h, farmed and hours", all[1].gph and all[1].farmed and all[1].secs ~= nil)
+check("leaderboard: filter by player", #ns.Guild.Table("all", "gph", "ann") == 1)
+local byFarm = ns.Guild.Table("all", "gph", "long soft")
+check("leaderboard: filter by farm shows each player's best on it", #byFarm == 0)
+local sc = ns.Guild.Table("all", "gph", ns.FindFarm("mob:blasted-lands:scorpok-stinger").name:sub(1, 12))
+check("leaderboard: farm filter keeps who farmed it", sc[1] and sc[1].name == "Ann" and sc[1].gph == 9000000, sc[1] and sc[1].name)
+W.sent = {}
+ns.Guild.SetSharing(false)
+check("guild: sharing off tells the guild", W.sent[1] and W.sent[1].msg == "X|1" and W.sent[1].chan == "GUILD")
+W.sent = {}; ns.Guild.Broadcast(true)
+check("guild: sharing off sends nothing", #W.sent == 0)
+ns.Guild.SetSharing(true)
+check("guild: sharing on sends your summary", W.sent[1] and W.sent[1].msg:sub(1, 2) == "S|")
+W.sent = {}; ns.Guild.Receive("R|1", "Tester-Realm", gs)
+check("guild: your own request (Name-Realm) isn't answered", #W.sent == 0, #W.sent)
+W.guild = nil
+
+-- untested leads
+do
+    local n, ok = 0, true
+    for _, f in ipairs(ns.FARMS) do
+        if f.untested then n = n + 1; ok = ok and f.type == "mob" and f.spots and #f.spots > 0 and f.map ~= nil and (f.untestedNote or "") ~= "" end
+    end
+    check("untested: leads are in the farm list with spots, a map and a note", n >= 4 and ok, n)
+    local w = ns.FindFarm("mob:dustwallow-marsh:wyrmbog-whelps")
+    check("untested: whelp camp predicts something", w and (ns.FarmPrediction(w) or 0) > 0)
+    check("untested: tested-out whirlwind loop is gone", ns.FindFarm("mob:desolace:whirlwinds") == nil)
+end
 
 SlashCmdList.SHMONEY("autostart off")
 W.Fire("CHAT_MSG_MONEY", "You loot 5 Silver")

@@ -59,8 +59,15 @@ for (const t of [...Object.values(npc), ...Object.values(obj)]) {
     t.rates[k] = { chance: +((t.corpses[k] || 0) / Math.max(t.looted, 1)).toFixed(4), perCorpse: +(n / Math.max(t.looted, 1)).toFixed(4) };
   }
 }
-fs.writeFileSync(OUT, JSON.stringify({ installs, updated: new Date().toISOString(), npc, obj }, null, 1));
+// recorded routes, per farm: every install's loop (pick the best by hand, then put it in the farm data)
+const routes = {};
+for (const f of fs.readdirSync(RAW)) {
+  const d = JSON.parse(fs.readFileSync(path.join(RAW, f), "utf8"));
+  for (const [farm, r] of Object.entries(d.routes || {})) (routes[farm] = routes[farm] || []).push({ install: d.id, ...r });
+}
+fs.writeFileSync(OUT, JSON.stringify({ installs, updated: new Date().toISOString(), npc, obj, routes }, null, 1));
 
+for (const [farm, list] of Object.entries(routes)) console.log(`  route: ${farm} - ${list.length} recorded (${list.map(r => r.pts.length + " pts, " + Math.round((r.secs || 0) / 60) + " min").join("; ")})`);
 console.log(`${added} new code(s), ${skipped} skipped (older or repeated). ${installs} install(s) in total.`);
 const top = Object.entries(npc).sort((a, b) => b[1].looted - a[1].looted).slice(0, 15);
 for (const [id, t] of top) {

@@ -61,11 +61,16 @@ for (const { s } of known.values()) {
   (byFarm[s.farm] = byFarm[s.farm] || []).push(s);
 }
 const units = s => s.type === "herb" ? s.gathers.herb : s.type === "ore" ? s.gathers.ore : s.type === "fish" ? s.gathers.fish : s.type === "dungeon" ? s.runs : s.kills;
+// Fast auto loot (Leatrix Plus, ForeverFishing) hid most catches from Shmoney up to 1.0.1: a fishing session under
+// 30 catches/h didn't count them, so it says nothing about catches/h (its gold still counts).
+const unitsKnown = s => !(s.type === "fish" && (s.gathers.fish || 0) / (s.secs / 3600) < 30);
 const measured = {};
 for (const [farm, list] of Object.entries(byFarm)) {
   const isRun = list[0].type === "dungeon";
   const secs = list.reduce((t, s) => t + s.secs, 0), hours = secs / 3600;
   const u = list.reduce((t, s) => t + (units(s) || 0), 0);
+  const countable = list.filter(unitsKnown), uK = countable.reduce((t, s) => t + (units(s) || 0), 0);
+  const hK = countable.reduce((t, s) => t + s.secs, 0) / 3600;
   const denom = isRun ? Math.max(1, u) : hours; // per run for dungeons, per hour otherwise
   const coin = list.reduce((t, s) => t + (s.coin || 0), 0);
   const items = {};
@@ -79,7 +84,7 @@ for (const [farm, list] of Object.entries(byFarm)) {
   const kept = steady.slice(0, 10).concat(rare.slice(0, 3));
   const other = steady.slice(10).reduce((t, r) => t + r.value, 0), rareOther = rare.slice(3).reduce((t, r) => t + r.value, 0);
   const bySpec = {};
-  for (const s of list) {
+  for (const s of countable) {
     const k = `${s.spec} ${s.class}`;
     const b = bySpec[k] = bySpec[k] || { sessions: 0, hours: 0, units: 0 };
     b.sessions++; b.hours += s.secs / 3600; b.units += units(s) || 0;
@@ -87,10 +92,17 @@ for (const [farm, list] of Object.entries(byFarm)) {
   for (const b of Object.values(bySpec)) { b.perHour = Math.round(b.units / Math.max(b.hours, 1e-9) * 10) / 10; b.hours = Math.round(b.hours * 100) / 100; delete b.units; }
   const per = isRun ? "PR" : "PH";
   measured[farm] = {
-    sessions: list.length, hours: Math.round(hours * 100) / 100, perHour: Math.round(u / hours * 10) / 10,
+    sessions: list.length, hours: Math.round(hours * 100) / 100, perHour: hK > 0 ? Math.round(uK / hK * 10) / 10 : undefined,
     ["coin" + per]: Math.round(coin / denom), ["other" + per]: Math.round(other), ["rareOther" + per]: Math.round(rareOther),
     items: kept.map(r => [r.id, Math.round(r.per * 10) / 10, r.rare ? 1 : 0, Math.round(r.value)]), bySpec,
   };
+  // dungeon/raid sessions (auto-started inside, "instance:<id>"): which instance, and the usual group size
+  const inst = list.find(s => s.instance);
+  if (inst) {
+    const groups = list.map(s => s.group || 1).sort((a, b) => a - b);
+    Object.assign(measured[farm], { instance: { name: inst.instance.name, kind: inst.instance.kind, max: inst.instance.max },
+      group: groups[Math.floor(groups.length / 2)], kills: Math.round(list.reduce((t, s) => t + (s.kills || 0), 0) / hours * 10) / 10 });
+  }
 }
 fs.writeFileSync(OUT, JSON.stringify(measured, null, 1));
 console.log(`measured farms: ${Object.keys(measured).length} -> ${path.relative(ROOT, OUT)}. Now run: node tools/gen_farms.js`);

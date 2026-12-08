@@ -77,6 +77,7 @@ function E.Payload(rec)
         day = math.floor((rec.start or 0) / 86400), secs = rec.active, kills = rec.kills, mobs = rec.mobs,
         items = rec.items, by = rec.itemsBy, coin = rec.coin, gathers = rec.gathers, runs = rec.runs, zones = rec.zones,
         legacy = rec.legacy, layers = rec.layers, lure = rec.lure,
+        instance = rec.instance, group = rec.group, -- dungeon/raid sessions: which instance, how big a group
     }
 end
 

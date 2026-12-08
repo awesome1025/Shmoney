@@ -19,10 +19,10 @@ local function newObj(kind)
         GetText = function(self) return self.text end,
         GetStringHeight = function() return 12 end,
         SetHeight = function(self, h) self.height = h end,
-        GetHeight = function(self) return self.height or 0 end,
+        GetHeight = function(self) return rawget(self, "height") or 0 end,
         GetStringWidth = function() return 40 end,
         SetWidth = function(self, w) self.width = w end,
-        GetWidth = function(self) return self.width or 0 end,
+        GetWidth = function(self) return rawget(self, "width") or 0 end,
         GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
         GetChecked = function(self) return self.checked end,
         SetChecked = function(self, v) self.checked = v end,
@@ -83,6 +83,12 @@ C_Map = C_Map or {}
 C_Map.GetBestMapForUnit = function() return W.mapID end
 C_Map.GetPlayerMapPosition = function() if W.pos then return { GetXY = function() return W.pos[1], W.pos[2] end } end end
 UnitIsAFK = function() return W.afk end
+-- guild: W.guild = "Guild Name" when in one; addon messages land in W.sent
+IsInGuild = function() return W.guild ~= nil end
+GetGuildInfo = function() return W.guild end
+W.sent = {}
+C_ChatInfo = { RegisterAddonMessagePrefix = function() return true end,
+    SendAddonMessage = function(prefix, msg, chan) W.sent[#W.sent + 1] = { prefix = prefix, msg = msg, chan = chan } end }
 UnitFactionGroup = function() return "Alliance" end
 IsInInstance = function() return W.inInstance end
 InCombatLockdown = function() return W.combat end

@@ -36,14 +36,14 @@ The setup window opens the first time. Set your **legacy perk ranks** there, bec
 | Check crafts | **Crafting** tab: profit per craft at current prices |
 | Share results | `/shmoney export`, then paste the code in #export-codes on the [Shmoney Discord](https://discord.gg/gGTABbGSVj). Codes contain no character, realm or account names. The last code is Shmoney's drop counts (see below) |
 
-**Other commands:** `/shmoney setup`, `pause`, `stop`, `hud`, `minimap`, `autostart on|off`, `price auto|tsm|auctionator|vendor`, `patience quick|normal|patient`, `legacy <perk> <rank>`, `status`. Type `/shmoney help` for the full list.
+**Other commands:** `/shmoney setup`, `pause`, `stop`, `hud`, `minimap`, `autostart on|off`, `price auto|tsm|auctionator|vendor`, `patience quick|normal|patient`, `legacy <perk> <rank>`, `remove [item]`, `status`. Type `/shmoney help` for the full list.
 
 ### How values work
 
 - **Prices** come from TSM's region sale average, then Auctionator, then the vendor price. Each AH price is after the 5% cut and never below the vendor price.
 - **Slow sellers are discounted.** An item that sells about once a week is worth less than its listed price, because you'll undercut or wait to move it. `/shmoney patience` sets how hard the discount is.
 - **Gear and soulbound items** count at vendor price, because random-suffix gear has no reliable AH price.
-- **Containers** (trunks, clams, lockboxes) are counted as what's inside them once you open them.
+- **Containers** (trunks, clams, lockboxes) are counted as what's inside them once you open them, if you looted them during the session. Weekly caches and quest rewards don't count.
 - **The tracker warns you** when your bags are almost full.
 
 ### How the farm list is predicted

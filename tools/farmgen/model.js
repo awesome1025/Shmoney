@@ -66,10 +66,21 @@ function load(opts = {}) {
         let ah = null;
         if (ts && ts[1] >= 1000) ah = Math.min(ts[0], e && e.m ? Math.min(e.m, med(lows) || e.m) : ts[0]);
         else if (!ts && e && e.m && listed >= 5) ah = Math.min(e.m, med(lows) || e.m);
+        if (ah == null && it.seenAH && !ts && !e) ah = it.seenAH; // a new item: the AH price players saw in game
         if (ah != null && ah * AH_CUT > p) { p = ah * AH_CUT; src = "AH"; }
       }
     }
     return (priceCache[id] = { p, src });
+  };
+  // Items the database doesn't have (new raid loot), as Shmoney sessions saw them in game:
+  // { [id]: { n: name, q: quality, s: vendor price, c: class, b: binding, ah: AH price } }
+  M.addSeen = function (seen) {
+    for (const [id, x] of Object.entries(seen || {})) {
+      if (items[id] || !x || !x.n) continue;
+      items[id] = { entry: +id, name: x.n, quality: x.q == null ? 1 : x.q, sell_price: x.s || 0, class: x.c,
+        inventory_type: (x.c === 2 || x.c === 4) ? 1 : 0, bonding: x.b || 0, seenAH: x.ah || null, seen: true };
+      delete priceCache[id];
+    }
   };
   M.soldPerDay = id => (SALE[id] ? SALE[id][1] / 1000 : null);
 
@@ -166,6 +177,7 @@ function load(opts = {}) {
 
   M.fishLoot = FISH; M.goLoot = GO_LOOT; M.foreverFish = FOREVER_FISH;
   try { M.measured = JSON.parse(fs.readFileSync(P.measured, "utf8")); } catch (e) { M.measured = {}; }
+  for (const m of Object.values(M.measured)) M.addSeen(m.seen);
   return M;
 }
 

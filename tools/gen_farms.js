@@ -571,7 +571,7 @@ function instanceFarms(have) {
     if (!id.startsWith("instance:") || !m.instance || have.has(id)) continue;
     const raid = m.instance.kind === "raid";
     const items = (m.items || []).map(([iid, per, rare, value]) => ({ id: iid, perHour: per, rare: !!rare, value }));
-    out.push({ id, type: "dungeon", measuredOnly: true, raid: raid || undefined, name: m.instance.name + (raid ? " trash (raid)" : " (5-man)"),
+    out.push({ id, type: "dungeon", measuredOnly: true, raid: raid || undefined, name: m.instance.name + (raid ? " trash (raid)" : ` (${m.instance.max > 5 ? m.instance.max : 5}-man)`),
       zone: m.instance.name, perHour: m.kills, unit: "kills", coinPH: m.coinPH || 0, otherPH: m.otherPH || 0, rareOtherPH: m.rareOtherPH || 0,
       items, group: m.group, predGPH: Math.round((m.coinPH || 0) + (m.otherPH || 0) + items.filter(i => !i.rare).reduce((t, i) => t + i.value, 0)),
       warning: `Measured only: ${m.sessions} session${m.sessions === 1 ? "" : "s"}, ${m.hours} h, in groups of about ${m.group}. Gold is your share (coin split, items you won).` });

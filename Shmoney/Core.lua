@@ -1,7 +1,7 @@
 -- Shmoney: saved data, farm helpers, events and slash commands.
 -- Informational only: it never moves, targets, loots, buys or sells for you.
 local ADDON, ns = ...
-ns.VERSION = "1.0.1"
+ns.VERSION = "1.0.2"
 ns.URL = "https://github.com/awesome1025/Shmoney"
 ns.DISCORD = "https://discord.gg/gGTABbGSVj"
 ns.CURSEFORGE = "https://www.curseforge.com/wow/addons/shmoney-gold-farm-finder-tracker"
@@ -263,6 +263,7 @@ end
 local HELP = {
     "|cffffd100/shmoney|r - open the farm browser",
     "/shmoney start <farm id> | pause | stop | discard - control the tracker",
+    "/shmoney remove [item] - take an item out of the current session (shift-click it in)",
     "/shmoney setup - the setup window (prices, legacy perks, auto-start)",
     "/shmoney autostart on|off - start tracking on your first kill, loot or gather (default on)",
     "/shmoney hud - show/hide the tracker",
@@ -278,7 +279,7 @@ local HELP = {
     "/shmoney patience quick|normal|patient - how hard slow-selling items are discounted (default normal)",
     "/shmoney legacy [perk rank] - your WoW Forever legacy perks, e.g. /shmoney legacy luremaster 2",
     "/shmoney status - data and price sources",
-    "/shmoney debug - anything WoW blocked, and what you clicked just before",
+    "/shmoney debug - errors and anything WoW blocked, and what you clicked just before (debug clear empties it)",
     "/shmoney taintlog on|off - make WoW log the cause of 'blocked' popups to Logs\\taint.log",
 }
 
@@ -311,6 +312,13 @@ SlashCmdList.SHMONEY = function(msg)
     elseif cmd == "pause" then ns.Session.TogglePause()
     elseif cmd == "stop" then ns.Session.Stop()
     elseif cmd == "discard" then ns.Session.Stop(true)
+    elseif cmd == "remove" then
+        local id = ns.ParseItemID(rest) or tonumber(rest)
+        local n = id and ns.Session.RemoveItem(id)
+        if not ns.Session.current then ns.Print("no session running.")
+        elseif not id then ns.Print("usage: /shmoney remove [item] (shift-click the item into the command)")
+        elseif n == 0 then ns.Print("that item isn't in this session.")
+        else ns.Print("removed " .. n .. " x " .. ((GetItemInfo and GetItemInfo(id)) or ("item " .. id)) .. " from this session."); ns.Refresh() end
     elseif cmd == "hud" then s.hud.shown = not s.hud.shown; ns.HUD.Refresh()
     elseif cmd == "minimap" then ns.Minimap.Toggle()
     elseif cmd == "route" then
@@ -361,6 +369,9 @@ SlashCmdList.SHMONEY = function(msg)
         if ns.Prices.PATIENCE[v] then s.sellPatience = v; ns.Prices.InvalidateCache(); ns.Print("selling patience: " .. v); ns.Refresh()
         else ns.Print("usage: /shmoney patience quick|normal|patient - how much slow-selling items are discounted") end
     elseif cmd == "calibrate" then ns.Calibrate.Start()
+    elseif cmd == "debug" and rest:lower() == "clear" then
+        ns.db.errors, ns.db.blocked = nil, nil
+        ns.Print("debug list cleared.")
     elseif cmd == "debug" then ns.DebugReport()
     elseif cmd == "taintlog" then
         local on = rest:lower() ~= "off"
@@ -384,6 +395,7 @@ local f = CreateFrame("Frame")
 -- your dead target and the corpses you loot instead (Session.CheckTarget / OnLootOpened).
 local EVENTS = { "ADDON_LOADED", "PLAYER_LOGIN", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY",
     "UNIT_SPELLCAST_SUCCEEDED", "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "BAG_UPDATE_DELAYED", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
+    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "QUEST_COMPLETE", "QUEST_FINISHED",
 }
 for _, e in ipairs(EVENTS) do ns.registering = e; f:RegisterEvent(e) end -- a blocked report names the event
 ns.registering = nil
@@ -409,6 +421,8 @@ local function onEvent(self, event, ...)
     elseif event == "LOOT_CLOSED" then ns.Session.OnLootClosed()
     elseif event == "BAG_UPDATE_DELAYED" then ns.Session.CheckBags(); if ns.HUD and ns.Session.current then ns.HUD.Refresh() end
     elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then ns.Session.OnZoneChange()
+    elseif event == "QUEST_COMPLETE" or event == "QUEST_FINISHED" then ns.Session.OnQuestWindow(event == "QUEST_COMPLETE")
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then ns.Session.OnCombat(event == "PLAYER_REGEN_DISABLED")
     end
 end
 f:SetScript("OnEvent", function(self, event, ...) ns.Safe(event, onEvent, self, event, ...) end)

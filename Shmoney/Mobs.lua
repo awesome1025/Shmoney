@@ -74,11 +74,16 @@ function M.TooltipLines(guid, name)
 end
 
 local function onTooltipUnit(tt)
-    if not enabled() or not tt or not tt.GetUnit then return end
+    if not tt or not tt.GetUnit then return end
     local _, unit = tt:GetUnit()
-    if not unit or (UnitIsPlayer and UnitIsPlayer(unit)) then return end
-    if UnitCanAttack and not UnitCanAttack("player", unit) then return end
-    for _, l in ipairs(M.TooltipLines(UnitGUID(unit), UnitName(unit))) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
+    unit = ns.Open(unit)
+    local Q = ns.UnitQ
+    if unit then ns.Drops.Learn(Q(UnitGUID, unit), Q(UnitName, unit)) end -- names the loot feed in dungeons
+    if not enabled() then return end
+    if not unit or Q(UnitIsPlayer, unit) ~= false or not Q(UnitCanAttack, "player", unit) then return end
+    local guid, name = Q(UnitGUID, unit), Q(UnitName, unit)
+    if not guid then return end
+    for _, l in ipairs(M.TooltipLines(guid, name)) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
     tt:Show()
 end
 
@@ -88,15 +93,17 @@ local function plateFor(unit)
 end
 
 function M.UpdatePlate(unit)
+    ns.Drops.Learn(ns.UnitQ(UnitGUID, unit), ns.UnitQ(UnitName, unit)) -- names the loot feed in dungeons
     local plate = plateFor(unit)
     if not plate then return end
     local icon = plate.ShmoneyIcon
     local show, tex
-    if enabled() and UnitCanAttack and UnitCanAttack("player", unit) and not (UnitIsDead and UnitIsDead(unit)) then
-        local _, data = M.Lookup(UnitGUID(unit))
+    local Q = ns.UnitQ
+    if enabled() and Q(UnitCanAttack, "player", unit) and Q(UnitIsDead, unit) == false then
+        local _, data = M.Lookup(Q(UnitGUID, unit))
         local f = activeFarm()
         if f then
-            local v = M.Verdict(UnitName(unit), data, f)
+            local v = M.Verdict(Q(UnitName, unit), data, f)
             if v == "farm" then show, tex = true, COIN
             elseif data and data.t then show, tex = true, WARN end
         end

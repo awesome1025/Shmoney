@@ -103,6 +103,22 @@ f:SetScript("OnEvent", function(self, event, a1, a2)
     end
 end)
 
+-- Secret values: in dungeons and raids the Forever client hides unit details (GUIDs, names, some yes/no answers)
+-- from addons. Touching one (indexing it, testing it, passing it on) is an error, so anything read from a unit
+-- goes through these: a secret comes back as nil, which callers treat as "can't tell".
+function ns.Open(v)
+    if issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
+-- fn(...) with secrets in or out turned into nil (a secret unit token as an argument is an error too).
+function ns.UnitQ(fn, ...)
+    if not fn then return nil end
+    for i = 1, select("#", ...) do if issecretvalue and issecretvalue((select(i, ...))) then return nil end end
+    local ok, v = pcall(fn, ...)
+    if not ok then return nil end
+    return ns.Open(v)
+end
+
 -- Errors in Shmoney's own code. WoW hides addon errors by default, so a bug that fires every second
 -- (say, in the tracker refresh) would otherwise freeze things silently. ns.Safe runs fn; on error it
 -- keeps the last 10 (deduplicated) for /shmoney debug and says so in chat once per login.
@@ -121,7 +137,7 @@ function ns.Safe(where, fn, ...)
     end
     if not errWarned then
         errWarned = true
-        ns.Print("hit an error (the clock keeps running). Type /shmoney debug and send me what it says.")
+        ns.Print("hit an error (the clock keeps running). Type /shmoney debug and post what it says in the Shmoney Discord or a GitHub issue.")
     end
     return false
 end
@@ -145,5 +161,6 @@ function ns.DebugReport()
     end
     local tl = GetCVar and GetCVar("taintLog")
     ns.Print("taint logging is " .. ((tl and tl ~= "0") and ("on (" .. tl .. ")") or "off") .. ".")
-    ns.Print("For the full cause: /shmoney taintlog on, make it happen again, /reload, then send Logs/taint.log.")
+    ns.Print("For the full cause: /shmoney taintlog on, make it happen again, /reload, then attach Logs/taint.log.")
+    ns.Print("To report it: screenshot this and post it in the Shmoney Discord (discord.gg/gGTABbGSVj) or open an issue at github.com/awesome1025/Shmoney.")
 end

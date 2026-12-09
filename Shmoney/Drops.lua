@@ -11,7 +11,7 @@ local killed, looted, gathered = {}, {}, {} -- guids already counted this login
 
 -- "Creature-0-4372-0-17-6559-0000ABCD" -> "Creature", 6559
 function D.ParseGUID(guid)
-    if type(guid) ~= "string" then return nil end
+    if type(guid) ~= "string" or not ns.Open(guid) then return nil end
     local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
     if not kind then return nil end
     return kind, tonumber(id)
@@ -64,14 +64,40 @@ local function place(e)
     end
 end
 
+-- Mob names by NPC id, learned from targets, nameplates and tooltips whenever the game shows them. In dungeons
+-- the game often hides a corpse's name at loot time but not its id: this names the loot feed's lines.
+D.NAMES_MAX = 3000
+function D.Learn(guid, name)
+    name = ns.Open(name)
+    if type(name) ~= "string" or name == "" then return end
+    local kind, id = D.ParseGUID(guid)
+    if kind ~= "Creature" or not ns.db then return end
+    local t = ns.db.npcNames
+    if type(t) ~= "table" then t = { n = 0 }; ns.db.npcNames = t end
+    if t[id] == name then return end
+    if not t[id] then
+        if (t.n or 0) >= D.NAMES_MAX then return end
+        t.n = (t.n or 0) + 1
+    end
+    t[id] = name
+end
+function D.NameOf(guid)
+    local kind, id = D.ParseGUID(guid)
+    if kind ~= "Creature" then return nil end
+    local t = ns.db and ns.db.npcNames
+    local e = ns.db and ns.db.drops and ns.db.drops.npc and ns.db.drops.npc[id]
+    return (type(t) == "table" and t[id]) or (e and e.n) or nil
+end
+
 -- A mob you killed (or looted) died. Each one counts once.
 function D.Kill(guid, name)
+    name = ns.Open(name)
     local kind, id = D.ParseGUID(guid)
     if kind ~= "Creature" or killed[guid] then return end
     killed[guid] = true
     local e = entry(D.DB().npc, id)
     e.k = e.k + 1
-    if name and name ~= "" then e.n = name end
+    if name and name ~= "" then e.n = name; D.Learn(guid, name) end
     place(e)
 end
 
@@ -91,11 +117,13 @@ function D.OnLootOpened(kind)
     if not (GetNumLootItems and GetLootSourceInfo) then return end
     local per = {} -- guid -> { items = {id = qty}, coin = copper }
     for slot = 1, GetNumLootItems() do
-        local id = GetLootSlotLink and ns.ParseItemID(GetLootSlotLink(slot))
-        local isCoin = GetLootSlotType and GetLootSlotType(slot) == 2
+        local link = ns.UnitQ(GetLootSlotLink, slot)
+        local id = link and ns.ParseItemID(link)
+        local isCoin = ns.UnitQ(GetLootSlotType, slot) == 2
         local src = { GetLootSourceInfo(slot) }
+        for i = 1, #src do if not ns.Open(src[i]) then src = {}; break end end -- hidden in instances: skip the slot
         local coinText
-        if isCoin and GetLootSlotInfo then coinText = select(2, GetLootSlotInfo(slot)) end
+        if isCoin and GetLootSlotInfo then local ok, _, t = pcall(GetLootSlotInfo, slot); coinText = ok and ns.Open(t) or nil end
         for i = 1, #src, 2 do
             local guid, qty = src[i], tonumber(src[i + 1]) or 1
             if type(guid) == "string" then

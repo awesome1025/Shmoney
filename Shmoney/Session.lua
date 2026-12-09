@@ -8,6 +8,7 @@ ns.Session = S
 S.current = nil         -- the running session record (also saved as ShmoneyCharDB.active)
 local counted = {}      -- [guid] = true once its kill was counted
 local lastGather = { kind = nil, t = 0 }
+local fight = { start = nil, stop = nil } -- your current or last fight (combat start/end, GetTime)
 local lootSource = "mob"
 
 -- ------------------------------------------------------------------ pure helpers (tested)
@@ -33,7 +34,7 @@ end
 
 -- Returns itemID, count for your own loot messages, else nil.
 function S.ParseLoot(msg)
-    if type(msg) ~= "string" then return nil end
+    if type(msg) ~= "string" or not ns.Open(msg) then return nil end
     for _, pc in ipairs(lootPatterns()) do
         local a, b = msg:match(pc[1])
         if a then
@@ -46,7 +47,7 @@ end
 
 -- "You loot 1 Gold, 2 Silver, 3 Copper" / "Your share of the loot is 5 Silver." -> copper
 function S.ParseMoney(msg)
-    if type(msg) ~= "string" then return 0 end
+    if type(msg) ~= "string" or not ns.Open(msg) then return 0 end
     local function amount(fmt, fallback)
         local p = (fmt or fallback):gsub("%%d", "(%%d+)")
         return tonumber(msg:match(p)) or 0
@@ -80,7 +81,7 @@ function S.New(farm)
         class = spec.class, spec = spec.spec, points = spec.points, level = spec.level,
         kills = 0, mobs = {}, items = {}, itemsBy = { mob = {}, skin = {}, herb = {}, ore = {}, fish = {} },
         coin = 0, gathers = { skin = 0, herb = 0, ore = 0, fish = 0 }, runs = 0, zones = {},
-        version = ns.VERSION, char = UnitName and UnitName("player") or nil, -- for the guild board (never exported)
+        version = ns.VERSION, char = ns.UnitQ(UnitName, "player"), -- for the guild board (never exported)
         legacy = ns.ShallowCopy(ns.db.settings.legacy or {}), layers = ns.Legacy and ns.Legacy.Layers() or 1,
         lure = true,
     }
@@ -91,7 +92,7 @@ function S.Start(farm)
     S.current = S.New(farm)
     ns.charDB.active = S.current
     counted = {}
-    if S.current.farmType == "dungeon" and IsInInstance and IsInInstance() then S.current.runs = 1; S.current.waiting = false end
+    if S.current.farmType == "dungeon" and IsInInstance and IsInInstance() then S.current.runs = 1 end
     ns.Print("started " .. S.current.farmName .. ". The clock starts with your first kill, loot or gather.")
     if farm and ns.Map and (farm.spots or farm.x) then ns.Safe("map", ns.Map.SetFarm, farm) end
     if ns.HUD then ns.HUD.Show() end
@@ -108,8 +109,18 @@ function S.Reset()
 end
 
 -- Something that earns happened: the clock runs (and an AFK stop is over).
+-- In a dungeon or raid the clock starts at the first kill but counts the fight that got it (the pull), not the
+-- walk in, buffing or waiting for the group.
+S.PULL_MAX = 600
 local function begin(rec)
-    if rec.waiting then rec.waiting = false end
+    if rec.waiting then
+        rec.waiting = false
+        local t = GetTime and GetTime() or 0
+        if (rec.active or 0) == 0 and (rec.instance or rec.farmType == "dungeon") and fight.start
+            and (not fight.stop or t - fight.stop < 90) then
+            rec.active = math.floor(math.min(S.PULL_MAX, math.max(0, (fight.stop or t) - fight.start)))
+        end
+    end
     rec.afk = nil
     rec.lastEarn = rec.active
 end
@@ -123,6 +134,74 @@ function S.InstanceTag()
     local name, _, _, _, maxPlayers, _, _, instanceID = GetInstanceInfo()
     if not (name and instanceID) then return nil end
     return { id = instanceID, name = name, kind = kind, max = maxPlayers }
+end
+
+-- " (raid)", " (10-man)", " (5-man)"
+function S.InstanceLabel(inst)
+    if inst.kind == "raid" then return " (raid)" end
+    return " (" .. ((inst.max and inst.max > 5) and inst.max or 5) .. "-man)"
+end
+
+-- One instance, separate runs: Blackrock Spire (Lower 5-man, Upper 10-man), Dire Maul's and Scarlet Monastery's
+-- wings. The game says the same instance for all of them; the mobs you kill say which. A wing's boss counts 3,
+-- a mob only found in that wing 1 (names match from the start); the first wing to 3 names the session.
+S.WING_MIN = 3
+ns.INSTANCE_WINGS = {
+    [229] = {
+        { key = "lbrs", name = "Lower Blackrock Spire", max = 5,
+          ids = { 9196, 9236, 9237, 10596, 10584, 9736, 10220, 10268, 9568, 9596, 9219, 9218, 9217, 9718, 10376 },
+          names = { "Spirestone ", "Smolderthorn ", "Spire Spider", "Spire Scorpid", "Bloodaxe Warmonger" } },
+        { key = "ubrs", name = "Upper Blackrock Spire", max = 10,
+          ids = { 9816, 10264, 10509, 10899, 10429, 10339, 10430, 10363, 16042 },
+          names = { "Blackhand ", "Rage Talon ", "Chromatic ", "Bloodaxe Veteran", "Bloodaxe Raider", "Bloodaxe Evoker", "Bloodaxe Worg" } },
+    },
+    [429] = {
+        { key = "east", name = "Dire Maul East", ids = { 14354, 11490, 13280, 14327, 11492, 11491 },
+          names = { "Warpwood ", "Whip Lasher", "Phase Lasher", "Fel Lash", "Death Lash", "Jabbering Ghoul" } },
+        { key = "west", name = "Dire Maul West", ids = { 11489, 11488, 11487, 11496, 11486, 11467 },
+          names = { "Arcane Aberration", "Mana Remnant", "Highborne ", "Residual Monstrosity", "Skeletal Highborne" } },
+        { key = "north", name = "Dire Maul North", ids = { 11501, 14326, 14322, 14321, 14323, 14325, 14324 },
+          names = { "Gordok ", "Carrion Swarmer", "Wandering Eye of Kilrogg" } },
+    },
+    [189] = {
+        { key = "gy", name = "Scarlet Monastery Graveyard", ids = { 3983, 4543, 6490, 6489, 6488 },
+          names = { "Haunting Phantasm", "Anguished Dead", "Unfettered Spirit", "Scarlet Torturer" } },
+        { key = "lib", name = "Scarlet Monastery Library", ids = { 3974, 6487 } },
+        { key = "arm", name = "Scarlet Monastery Armory", ids = { 3975 } },
+        { key = "cath", name = "Scarlet Monastery Cathedral", ids = { 3976, 3977, 4542 } },
+    },
+}
+
+function S.WingOf(instID, npcID, name)
+    local wings = ns.INSTANCE_WINGS[instID]
+    if not wings then return nil end
+    for _, w in ipairs(wings) do
+        if npcID then for _, id in ipairs(w.ids or {}) do if id == npcID then return w, 3 end end end
+        if type(name) == "string" then
+            for _, pre in ipairs(w.names or {}) do if name:sub(1, #pre) == pre then return w, 1 end end
+        end
+    end
+    return nil
+end
+
+-- A kill inside a split instance: votes for its wing; the winner renames the session ("instance:229:ubrs").
+function S.CheckWing(rec, guid, name)
+    local inst = rec and rec.instance
+    if not inst or inst.wing or not ns.INSTANCE_WINGS[inst.id] then return end
+    local _, npcID = ns.Drops.ParseGUID(guid)
+    local w, pts = S.WingOf(inst.id, npcID, name)
+    if not w then return end
+    rec.wingVotes = rec.wingVotes or {}
+    rec.wingVotes[w.key] = (rec.wingVotes[w.key] or 0) + pts
+    if rec.wingVotes[w.key] < S.WING_MIN then return end
+    inst.wing, inst.name, inst.max = w.key, w.name, w.max or inst.max
+    rec.wingVotes = nil
+    if rec.farm == "instance:" .. inst.id then -- (not when it was already matched to a written farm)
+        rec.farm = "instance:" .. inst.id .. ":" .. w.key
+        rec.farmName = w.name .. S.InstanceLabel(inst)
+        ns.Print("this is " .. w.name .. " - tracking it as that.")
+        ns.Refresh()
+    end
 end
 
 -- Auto-start (like Yield): with no session running, the first kill, loot, coin or gather starts one.
@@ -141,7 +220,7 @@ function S.AutoStart(kind)
     if inst then
         rec.instance, rec.farmType, rec.runs = inst, "mob", 1
         rec.farm = "instance:" .. inst.id
-        rec.farmName = inst.name .. (inst.kind == "raid" and " (raid)" or " (5-man)")
+        rec.farmName = inst.name .. S.InstanceLabel(inst)
         rec.group = GetNumGroupMembers and math.max(1, GetNumGroupMembers()) or 1
     end
     S.current, ns.charDB.active, counted = rec, rec, {}
@@ -248,7 +327,33 @@ function S.Finalize(rec)
     rec.stop = now()
     rec.value = S.Value(rec)
     rec.itemValue = rec.value - rec.coin
+    local ok, seen = pcall(S.SeenItems, rec)
+    rec.seen = ok and seen or nil
     return rec
+end
+
+-- Loot from dungeon and raid sessions that Shmoney's item data doesn't know (new raid items): what the game
+-- says about it (name, quality, vendor price, type, binding) and the AH price you see. It goes into the shared
+-- code, so new items can be priced and named before anyone has written a farm for them.
+S.SEEN_MAX = 40
+function S.SeenItems(rec)
+    if not rec.instance or not GetItemInfo then return nil end
+    local ids = {}
+    for id, c in pairs(rec.items or {}) do
+        id = tonumber(id)
+        if id and not (ns.FARM_ITEM_NAMES and ns.FARM_ITEM_NAMES[id]) then ids[#ids + 1] = { id = id, c = c } end
+    end
+    table.sort(ids, function(a, b) if a.c ~= b.c then return a.c > b.c end return a.id < b.id end)
+    local out, n = {}, 0
+    for _, e in ipairs(ids) do
+        if n >= S.SEEN_MAX then break end
+        local name, _, q, _, _, _, _, _, _, _, sell, classID, _, bind = GetItemInfo(e.id)
+        if name then
+            out[e.id] = { n = name, q = q, s = sell, c = classID, b = bind, ah = ns.Prices.Market(e.id) }
+            n = n + 1
+        end
+    end
+    return n > 0 and out or nil
 end
 
 function S.Stop(discard)
@@ -376,6 +481,18 @@ function S.ResolveBox()
     e.boxSnap = nil
 end
 
+-- Take every copy of an item out of the running session (something that wasn't farmed). Returns how many.
+function S.RemoveItem(id)
+    local rec = S.current
+    if not rec then return 0 end
+    local n = rec.items[id] or 0
+    rec.items[id] = nil
+    for _, by in pairs(rec.itemsBy or {}) do by[id] = nil end
+    for _, e in ipairs(rec.feed or {}) do if e.items then e.items[id] = nil end end
+    if ns.HUD then ns.HUD.Refresh() end
+    return n
+end
+
 -- Top items by current value: { {id, count, value}, ... }
 function S.TopItems(rec, n)
     local rows = {}
@@ -387,7 +504,7 @@ end
 
 -- ------------------------------------------------------------------ event handlers (called from Core)
 
-local function isNPC(guid) return type(guid) == "string" and (guid:sub(1, 9) == "Creature-" or guid:sub(1, 9) == "Vehicle-0") end
+local function isNPC(guid) return type(guid) == "string" and ns.Open(guid) ~= nil and (guid:sub(1, 9) == "Creature-" or guid:sub(1, 9) == "Vehicle-0") end
 
 function S.CountKill(rec, guid, name)
     if counted[guid] then return false end
@@ -395,6 +512,7 @@ function S.CountKill(rec, guid, name)
     begin(rec)
     rec.kills = rec.kills + 1
     if name then rec.mobs[name] = (rec.mobs[name] or 0) + 1; S.DetectFarm(rec, name) end
+    if rec.instance then S.CheckWing(rec, guid, name) end
     local zone = (GetSubZoneText and GetSubZoneText()) or ""
     if zone == "" and GetZoneText then zone = GetZoneText() end
     if zone and zone ~= "" then rec.zones[zone] = (rec.zones[zone] or 0) + 1 end
@@ -408,10 +526,24 @@ local function countCatch()
 end
 
 local lootWin = { open = false, t = -99 } -- the loot window being handled (LOOT_READY and LOOT_OPENED both announce it)
+local quest = { open = false, t = -99 }   -- a quest reward window (QUEST_COMPLETE .. QUEST_FINISHED)
+
+-- Not farm income: a container you didn't loot on this farm (a weekly's cache, mail), or anything arriving
+-- while you hand in a quest. Its items and coin don't count.
+local function notFarmIncome()
+    local t = GetTime and GetTime() or 0
+    if lootWin.ignore and (lootWin.open or t - (lootWin.closed or -99) < 3) then return true end
+    if not lootWin.open and (quest.open or t - quest.t < 3) then return true end
+    return false
+end
+function S.OnQuestWindow(open)
+    quest.open = open
+    if not open then quest.t = GetTime and GetTime() or 0 end
+end
 
 function S.OnLoot(msg)
     local id, n = S.ParseLoot(msg)
-    if not id then return end
+    if not id or notFarmIncome() then return end
     -- a fished item with no loot window since the cast (some fast-loot setups never show one): still a catch
     if lastGather.kind == "fish" and GetTime() - lastGather.t < 30 and lootWin.t < lastGather.t then
         lastGather.kind, lootSource, pending.name, pending.kind, pending.t = nil, "fish", "Fishing", "fish", gtime()
@@ -431,7 +563,7 @@ end
 
 function S.OnMoney(msg)
     local c = S.ParseMoney(msg)
-    if c <= 0 then return end
+    if c <= 0 or notFarmIncome() then return end
     local rec = S.current or S.AutoStart("mob")
     if not rec or rec.paused then return end
     if c > 0 then begin(rec); local e = feedEvent(rec); e.coin = e.coin + c end
@@ -453,15 +585,18 @@ end
 -- Kills without the combat log (Forever forbids it): your target died and you (or your group) had the tag.
 -- Polled from Core a few times a second; each mob counts once.
 function S.CheckTarget()
-    if not (UnitExists and UnitExists("target") and UnitIsDead and UnitIsDead("target")) then return end
-    if (UnitIsPlayer and UnitIsPlayer("target")) or (UnitIsFriend and UnitIsFriend("player", "target")) then return end
-    if UnitIsTapDenied and UnitIsTapDenied("target") then return end -- someone else's kill
-    local guid = UnitGUID("target")
+    -- (in instances some of these are secret: then we can't tell, and the loot window counts the kill instead)
+    local Q = ns.UnitQ
+    if not (Q(UnitExists, "target") and Q(UnitIsDead, "target")) then return end
+    local isPlayer, friend, denied = Q(UnitIsPlayer, "target"), Q(UnitIsFriend, "player", "target"), Q(UnitIsTapDenied, "target")
+    if isPlayer == nil or isPlayer or friend or denied then return end -- denied: someone else's kill
+    local guid = Q(UnitGUID, "target")
     if not isNPC(guid) then return end
-    ns.Safe("drops", ns.Drops.Kill, guid, UnitName("target"))
+    local name = Q(UnitName, "target")
+    ns.Safe("drops", ns.Drops.Kill, guid, name)
     if counted[guid] or (S.current and S.current.paused) then return end
     local rec = S.current or S.AutoStart("mob")
-    if rec then S.CountKill(rec, guid, UnitName("target")) end
+    if rec then S.CountKill(rec, guid, name) end
 end
 
 -- Loot window opened: was it a gather (skin/herb/ore/fish) or a corpse?
@@ -471,11 +606,11 @@ S.BOBBER = 35591 -- the Fishing Bobber object: a catch's loot comes from it
 -- Is this loot window a catch? WoW says so directly (IsFishingLoot), and every slot comes from the bobber.
 -- (A cast can sit in the water for 20+ seconds, so "a fishing cast happened a moment ago" isn't enough.)
 function S.IsCatch()
-    if IsFishingLoot and IsFishingLoot() then return true end
+    if ns.UnitQ(IsFishingLoot) then return true end
     local fromCreature = false
     if GetNumLootItems and GetLootSourceInfo then
         for slot = 1, GetNumLootItems() do
-            local kind, id = ns.Drops.ParseGUID((GetLootSourceInfo(slot)))
+            local kind, id = ns.Drops.ParseGUID(ns.UnitQ(GetLootSourceInfo, slot))
             if kind == "GameObject" and id == S.BOBBER then return true end
             if kind == "Creature" or kind == "Item" then fromCreature = true end
         end
@@ -484,9 +619,59 @@ function S.IsCatch()
     return lastGather.kind == "fish" and GetTime() - lastGather.t < 30 and not fromCreature
 end
 
+-- Which corpses this loot window came from: counts their kills and names the feed line ("Blackhand Elite",
+-- "3 Rage Talon Dragonspawn", "4 corpses"). Returns false when the game didn't say (yet).
+local function lootCorpses()
+    local rec = S.current
+    if (rec and rec.paused) or not (GetNumLootItems and GetLootSourceInfo) then return true end
+    local targetGUID = ns.UnitQ(UnitGUID, "target")
+    local targetName = targetGUID and ns.UnitQ(UnitName, "target")
+    if targetGUID then ns.Drops.Learn(targetGUID, targetName) end
+    local corpses, names, n, fromItem, boxID = {}, {}, 0, false, nil
+    for slot = 1, GetNumLootItems() do
+        local guid = ns.UnitQ(GetLootSourceInfo, slot)
+        if isNPC(guid) then
+            local name = (guid == targetGUID and targetName) or ns.Drops.NameOf(guid)
+            rec = rec or S.AutoStart("mob")
+            if rec then S.CountKill(rec, guid, name) end
+            if not corpses[guid] then corpses[guid] = true; n = n + 1; names[#names + 1] = name or false end
+        elseif type(guid) == "string" and guid:sub(1, 5) == "Item-" then
+            fromItem = true
+            if C_Item and C_Item.GetItemIDByGUID then
+                local ok, id = pcall(C_Item.GetItemIDByGUID, guid)
+                boxID = ok and ns.Open(id) or boxID
+            end
+        end
+    end
+    -- a container counts only when you looted it on this farm (a junkbox, a fished trunk): one from a
+    -- quest, the mail or the bank is not what this farm made
+    if fromItem and boxID and not (rec and (rec.items[boxID] or 0) > 0) then
+        lootWin.ignore = true
+        pending.kind, pending.name = "box", ((GetItemInfo and GetItemInfo(boxID)) or "Container") .. " (not counted)"
+        return true
+    end
+    if fromItem then
+        pending.kind, pending.name, pending.box = "box", "Opened container", containerSnapshot()
+    elseif n > 0 then
+        local same = names[1]
+        for i = 2, n do if names[i] ~= same then same = false; break end end
+        pending.kind = "mob"
+        pending.name = n == 1 and (same or "Corpse") or (same and (same .. " x" .. n) or (n .. " corpses"))
+    end
+    return fromItem or n > 0
+end
+
 function S.OnLootOpened()
-    if lootWin.open and GetTime() - lootWin.t < 2 then return end -- same window, already handled
-    lootWin.open, lootWin.t = true, GetTime()
+    -- LOOT_READY and LOOT_OPENED both announce a window. The second only reads its corpses again, when the
+    -- first couldn't (in dungeons the sources can come through a moment later).
+    if lootWin.open and GetTime() - lootWin.t < 2 then
+        if lootWin.mob and not lootWin.resolved then
+            lootWin.resolved = lootCorpses()
+            ns.Safe("drops", ns.Drops.OnLootOpened, "mob")
+        end
+        return
+    end
+    lootWin.open, lootWin.t, lootWin.mob, lootWin.resolved, lootWin.ignore = true, GetTime(), false, false, false
     -- a new loot window starts a new feed line
     if S.current and S.current.feed and S.current.feed[1] then S.current.feed[1].open = nil end
     pending.name, pending.kind, pending.t, pending.box = "Loot", "loot", gtime(), nil
@@ -495,69 +680,83 @@ function S.OnLootOpened()
     if lastGather.kind and GetTime() - lastGather.t < 6 then
         pending.kind = lastGather.kind
         pending.name = GATHER_LABEL[lastGather.kind] or "Gathering"
-        if lastGather.kind == "skin" and UnitExists and UnitExists("target") then pending.name = "Skinning: " .. (UnitName("target") or "") end
+        if lastGather.kind == "skin" and ns.UnitQ(UnitExists, "target") then pending.name = "Skinning: " .. (ns.UnitQ(UnitName, "target") or "") end
         lootSource = lastGather.kind
         if lastGather.kind == "fish" then countCatch() end
         lastGather.kind = nil
     else
         lootSource = "mob"
-        local rec = S.current
-        if not (rec and rec.paused) and GetNumLootItems and GetLootSourceInfo then
-            local targetGUID = UnitGUID and UnitGUID("target")
-            local corpses, name, fromItem = {}, nil, false
-            for slot = 1, GetNumLootItems() do
-                local guid = GetLootSourceInfo(slot)
-                if isNPC(guid) then
-                    rec = rec or S.AutoStart("mob")
-                    if rec then S.CountKill(rec, guid, guid == targetGUID and UnitName("target") or nil) end
-                    if not corpses[guid] then corpses[guid] = true; corpses.n = (corpses.n or 0) + 1 end
-                    if guid == targetGUID then name = UnitName("target") end
-                elseif type(guid) == "string" and guid:sub(1, 5) == "Item-" then
-                    fromItem = true
-                end
-            end
-            if fromItem then
-                pending.kind, pending.name, pending.box = "box", "Opened container", containerSnapshot()
-            elseif (corpses.n or 0) > 1 then
-                pending.kind, pending.name = "mob", corpses.n .. " corpses"
-            elseif (corpses.n or 0) == 1 then
-                pending.kind, pending.name = "mob", name or "Corpse"
-            end
-        end
+        lootWin.mob = true
+        lootWin.resolved = lootCorpses()
     end
     ns.Safe("drops", ns.Drops.OnLootOpened, lootSource)
 end
 
 function S.OnLootClosed()
-    lootWin.open = false
+    lootWin.open, lootWin.closed = false, GetTime()
     if C_Timer and C_Timer.After then C_Timer.After(0.6, S.ResolveBox) else S.ResolveBox() end
 end
 
 local wasInInstance = false
+S.GHOST_GRACE = 600 -- released after a wipe but alive outside this long: you've left, the session ends
 function S.OnZoneChange()
     local inInst = IsInInstance and IsInInstance() or false
     local rec = S.current
+    local inst = S.InstanceTag()
+    local here = inst and inst.id or nil
+    local reentry = false
+    if rec and not rec.paused and (rec.instance or rec.farmType == "dungeon") then
+        if not inInst and wasInInstance and ns.UnitQ(UnitIsDeadOrGhost, "player") then
+            -- released after a wipe: the corpse run is part of the run (its time counts), the session carries on
+            rec.outside, rec.outsideAlive = true, 0
+        elseif inInst and rec.outside then
+            rec.outside, rec.outsideAlive, reentry = nil, nil, true -- back in after a wipe: same run
+        end
+    end
     -- an auto-started session belongs to one place: zoning into an instance ends an open-world (or other
     -- instance's) one, leaving the instance ends the instance's one. The next loot starts the right session.
-    if rec and rec.auto and not rec.paused then
-        local inst = S.InstanceTag()
-        local here = inst and inst.id or nil
+    if rec and rec.auto and not rec.paused and not rec.outside then
         local was = rec.instance and rec.instance.id or nil
         local zoned = (here and here ~= was) or (not here and was)
         if zoned and not (rec.farmType == "dungeon" and here and not was) then S.Stop(); rec = nil end
     end
-    if rec and not rec.paused and rec.farmType == "dungeon" and inInst and not wasInInstance then
+    if rec and not rec.paused and rec.farmType == "dungeon" and inInst and not wasInInstance and not reentry then
         rec.runs = rec.runs + 1
-        begin(rec)
+        if not rec.waiting then begin(rec) end -- the first run's clock waits for its first kill
     end
     wasInInstance = inInst and true or false
+end
+
+-- Combat start/end (PLAYER_REGEN_DISABLED/ENABLED). In a dungeon or raid, a fight you come out of alive
+-- killed something: that starts the instance's clock even when the game hides which mob it was.
+function S.OnCombat(inCombat)
+    local t = GetTime and GetTime() or 0
+    if inCombat then fight.start, fight.stop = t, nil; return end
+    if not fight.start then return end
+    fight.stop = t
+    if not S.InstanceTag() then return end
+    local rec = S.current
+    if rec and (rec.paused or not rec.waiting) then return end
+    if ns.UnitQ(UnitIsDeadOrGhost, "player") then return end -- a wipe isn't a kill
+    rec = rec or S.AutoStart("mob")
+    if rec then begin(rec) end
 end
 
 -- Called every second.
 function S.Tick()
     local rec = S.current
     if not rec or rec.paused or rec.waiting then return end
-    S.CheckAFK(rec, UnitIsAFK and UnitIsAFK("player") and true or false)
+    if rec.outside and not ns.UnitQ(UnitIsDeadOrGhost, "player") then
+        -- resurrected outside after a wipe and not going back in: after a while the run is over
+        rec.outsideAlive = (rec.outsideAlive or 0) + 1
+        if rec.outsideAlive >= S.GHOST_GRACE then
+            rec.active = math.max(0, rec.active - rec.outsideAlive + 1) -- that wait wasn't farming
+            rec.outside, rec.outsideAlive = nil, nil
+            if rec.auto then S.Stop() end
+            return
+        end
+    end
+    S.CheckAFK(rec, ns.UnitQ(UnitIsAFK, "player") and true or false)
     if rec.afk then return end
     rec.active = rec.active + 1
     if rec.instance and GetNumGroupMembers then rec.group = math.max(rec.group or 1, GetNumGroupMembers()) end

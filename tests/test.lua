@@ -202,6 +202,190 @@ do
     ns.db.sessions, W.inInstance = realSessions, wasIn
 end
 
+print("Instance clock, split instances, new items")
+do
+    if ns.Session.current then ns.Session.Stop(true) end
+    local realSessions, wasIn, realIn, realItem = ns.db.sessions, W.inInstance, IsInInstance, GetItemInfo
+    ns.db.sessions, W.inInstance = {}, true
+    IsInInstance = function() if W.inInstance then return true, "party" end return false, "none" end
+    W.instID, W.instName = 230, "Blackrock Depths"
+    GetInstanceInfo = function() return W.instName, "party", 1, "Normal", W.instMax or 5, 0, false, W.instID end
+    W.Fire("ZONE_CHANGED_NEW_AREA"); W.Tick(60) -- walking in, buffing
+    check("in a dungeon nothing runs before the first fight", ns.Session.current == nil)
+    W.Fire("PLAYER_REGEN_DISABLED"); W.Tick(25); W.Fire("PLAYER_REGEN_ENABLED")
+    local r = ns.Session.current
+    check("a fight you come out of alive starts the dungeon's session (hidden mobs or not)", r and r.farm == "instance:230" and not r.waiting)
+    check("...its clock counts that fight, not the walk in", r and r.active == 25, r and r.active)
+    W.Tick(10)
+    check("...and runs on from there", r and r.active == 35, r and r.active)
+    -- a wipe: release, ghost out, run back in. Same session, same clock, the corpse run counts
+    r = ns.Session.current
+    local ghost = false
+    UnitIsDeadOrGhost = function(u) return u == "player" and ghost end
+    W.Fire("PLAYER_REGEN_DISABLED"); ghost = true; W.Fire("PLAYER_REGEN_ENABLED")
+    W.inInstance = false; W.Fire("PLAYER_ENTERING_WORLD"); W.Tick(40)
+    check("released after a wipe: the dungeon session carries on outside", ns.Session.current == r and r.active == 75, r.active)
+    W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD"); ghost = false; W.Tick(5)
+    check("...and back inside it's the same session, clock still running", ns.Session.current == r and r.active == 80 and #ns.db.sessions == 0, r.active)
+    -- wipe again, resurrect at the spirit healer and don't go back in
+    ghost = true; W.inInstance = false; W.Fire("PLAYER_ENTERING_WORLD"); ghost = false
+    W.Tick(ns.Session.GHOST_GRACE)
+    check("alive outside for 10 minutes after a wipe: the run is over and saved, minus that wait",
+        ns.Session.current == nil and #ns.db.sessions == 1 and ns.db.sessions[1].active == 80, ns.db.sessions[1] and ns.db.sessions[1].active)
+    W.inInstance = true; ns.db.sessions = {}; W.Fire("PLAYER_ENTERING_WORLD")
+    UnitIsDeadOrGhost = nil
+    -- a wipe isn't a kill
+    UnitIsDeadOrGhost = function(u) return u == "player" end
+    W.Fire("PLAYER_REGEN_DISABLED"); W.Tick(5); W.Fire("PLAYER_REGEN_ENABLED")
+    check("a fight you died in starts nothing", ns.Session.current == nil)
+    UnitIsDeadOrGhost = nil
+    -- open world: fights alone don't start anything
+    W.inInstance = false
+    W.Fire("PLAYER_REGEN_DISABLED"); W.Tick(5); W.Fire("PLAYER_REGEN_ENABLED")
+    check("outside instances a fight alone starts nothing", ns.Session.current == nil)
+    -- Blackrock Spire: one instance, two runs
+    W.inInstance, W.instID, W.instName, W.instMax = true, 229, "Blackrock Spire", 10
+    W.Fire("PLAYER_REGEN_DISABLED")
+    targetDies("Creature-0-1-1-1-9816-0000BB01", "Pyroguard Emberseer")
+    r = ns.Session.current
+    check("Emberseer says Upper Blackrock Spire", r and r.farm == "instance:229:ubrs" and r.farmName == "Upper Blackrock Spire (10-man)", r and r.farmName)
+    check("...and the code says so", ns.Export.Payload(r).instance.name == "Upper Blackrock Spire")
+    ns.Session.Stop(true)
+    for i = 1, 2 do targetDies("Creature-0-1-1-1-9583-0000CC0" .. i, "Spirestone Warlord") end
+    r = ns.Session.current
+    check("two Spirestone ogres aren't enough to tell", r and r.farm == "instance:229", r and r.farm)
+    targetDies("Creature-0-1-1-1-9583-0000CC03", "Spirestone Warlord")
+    check("three are: Lower Blackrock Spire (5-man)", r.farm == "instance:229:lbrs" and r.farmName == "Lower Blackrock Spire (5-man)", r.farmName)
+    -- new items: what the game says about them goes into the code
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: |cffa335ee|Hitem:99901::::|h[Shard of the Deep]|h|r.")
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff1eff00|Hitem:2589::::|h[Linen Cloth]|h|r.")
+    GetItemInfo = function(id) if id == 99901 then return "Shard of the Deep", nil, 4, 66, 60, "Trade Goods", "", 20, "", 1, 1234, 7, 0, 0 end end
+    W.Tick(60); ns.Session.Stop()
+    local saved = ns.db.sessions[#ns.db.sessions]
+    local p = saved and ns.Export.Payload(saved)
+    check("new loot is described in the code (name, quality, vendor price)", p and p.seen and p.seen[99901] and p.seen[99901].n == "Shard of the Deep"
+        and p.seen[99901].q == 4 and p.seen[99901].s == 1234, p and p.seen and "seen" or "none")
+    check("...items Shmoney already knows aren't", p and p.seen and p.seen[2589] == nil)
+    -- a dungeon farm started inside waits for the first kill too
+    local dg; for _, f in ipairs(ns.Farms()) do if f.type == "dungeon" then dg = f; break end end
+    W.target = nil; W.Fire("PLAYER_REGEN_ENABLED")
+    ns.Session.Start(dg); r = ns.Session.current
+    W.Tick(30)
+    check("a dungeon farm started inside waits for the first kill", r.waiting and r.active == 0 and r.runs == 1, r.active)
+    targetDies("Creature-0-1-1-1-1111-0000DD01", "Scholomance Student")
+    UnitIsDeadOrGhost = function(u) return u == "player" end
+    W.inInstance = false; W.Fire("PLAYER_ENTERING_WORLD"); W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+    UnitIsDeadOrGhost = nil
+    check("a corpse run back in isn't a new dungeon run", r.runs == 1, r.runs)
+    W.inInstance = false; W.Fire("PLAYER_ENTERING_WORLD"); W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+    check("...going back in alive (a reset) is", r.runs == 2, r.runs)
+    ns.Session.Stop(true)
+    GetItemInfo, IsInInstance, GetInstanceInfo, W.instID, W.instName, W.instMax = realItem, realIn, nil, nil, nil, nil
+    ns.db.sessions, W.inInstance, W.target = realSessions, wasIn, nil
+end
+
+print("Loot feed names the mob")
+do
+    if ns.Session.current then ns.Session.Stop(true) end
+    W.target = nil
+    -- a nameplate showed this mob earlier; you loot it without targeting it
+    local savedG, savedN = UnitGUID, UnitName
+    UnitGUID = function(u) if u == "nameplate1" then return "Creature-0-1-1-1-10317-0000EE01" end return savedG(u) end
+    UnitName = function(u) if u == "nameplate1" then return "Blackhand Elite" end return savedN(u) end
+    ns.Safe("plate", ns.Mobs.UpdatePlate, "nameplate1")
+    UnitGUID, UnitName = savedG, savedN
+    W.lootSources = { "Creature-0-1-1-1-10317-0000EE01" }
+    W.Fire("LOOT_READY"); W.Fire("CHAT_MSG_MONEY", "You loot 63 Copper"); W.Fire("LOOT_CLOSED")
+    local rec = ns.Session.current
+    check("a corpse you didn't target is named from what the nameplate showed", rec and ns.Session.Feed(rec, 1)[1].src == "Blackhand Elite",
+        rec and ns.Session.Feed(rec, 1)[1].src)
+    W.gametime = W.gametime + 5
+    W.lootSources = { "Creature-0-1-1-1-10317-0000EE02", "Creature-0-1-1-1-10317-0000EE03" }
+    W.Fire("LOOT_READY"); W.Fire("CHAT_MSG_MONEY", "You loot 2 Silver"); W.Fire("LOOT_CLOSED")
+    check("two of the same mob: 'Blackhand Elite x2'", ns.Session.Feed(rec, 1)[1].src == "Blackhand Elite x2", ns.Session.Feed(rec, 1)[1].src)
+    -- the sources come through only on the second announcement (LOOT_OPENED after LOOT_READY)
+    W.gametime = W.gametime + 5
+    W.lootSources = { "x" }
+    local realSrc = GetLootSourceInfo
+    GetLootSourceInfo = function() return nil end
+    W.Fire("LOOT_READY")
+    GetLootSourceInfo = realSrc
+    W.lootSources = { "Creature-0-1-1-1-10317-0000EE04" }
+    W.Fire("LOOT_OPENED"); W.Fire("CHAT_MSG_MONEY", "You loot 1 Silver"); W.Fire("LOOT_CLOSED")
+    check("sources read again when the first look found none", ns.Session.Feed(rec, 1)[1].src == "Blackhand Elite" and rec.kills == 4,
+        ns.Session.Feed(rec, 1)[1].src .. " " .. rec.kills)
+    W.lootSources = nil
+    ns.Session.Stop(true)
+end
+
+print("Quest rewards and caches aren't farm income")
+do
+    if ns.Session.current then ns.Session.Stop(true) end
+    W.target = nil
+    W.lootSources = { "Creature-0-1-1-1-7086-0000FF01" }
+    W.Fire("LOOT_READY"); W.Fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::|h[Linen Cloth]|h|r."); W.Fire("LOOT_CLOSED")
+    local rec = ns.Session.current
+    local realCItem = C_Item
+    C_Item = { GetItemIDByGUID = function(g) return tonumber(g:match("^Item%-%d+%-%d+%-(%d+)")) end }
+    -- the weekly's cache: opened, never looted here
+    W.gametime = W.gametime + 5
+    W.lootSources = { "Item-1-0-77001" }
+    W.Fire("LOOT_READY"); W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff0070dd|Hitem:7910::::|h[Star Ruby]|h|r.")
+    W.Fire("CHAT_MSG_MONEY", "You loot 20 Gold"); W.Fire("LOOT_CLOSED")
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff0070dd|Hitem:7910::::|h[Star Ruby]|h|r.") -- a late message
+    check("a cache you didn't loot on this farm doesn't count (items or coin)", rec.items[7910] == nil and rec.coin == 0, tostring(rec.items[7910]) .. " " .. rec.coin)
+    -- a junkbox you looted here does
+    W.gametime = W.gametime + 5
+    W.lootSources = { "Creature-0-1-1-1-7086-0000FF02" }
+    W.Fire("LOOT_READY"); W.Fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:16885::::|h[Heavy Junkbox]|h|r."); W.Fire("LOOT_CLOSED")
+    W.gametime = W.gametime + 5
+    W.lootSources = { "Item-1-0-16885" }
+    W.Fire("LOOT_READY"); W.Fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:4338::::|h[Mageweave Cloth]|h|r."); W.Fire("LOOT_CLOSED")
+    check("a junkbox looted on this farm still counts", rec.items[4338] == 1)
+    -- handing in a quest
+    W.gametime = W.gametime + 5
+    W.Fire("QUEST_COMPLETE"); W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff0070dd|Hitem:7910::::|h[Star Ruby]|h|r.")
+    W.Fire("CHAT_MSG_MONEY", "You loot 20 Gold"); W.Fire("QUEST_FINISHED")
+    W.Fire("CHAT_MSG_LOOT", "You receive loot: |cff0070dd|Hitem:7910::::|h[Star Ruby]|h|r.")
+    check("quest rewards don't count", rec.items[7910] == nil and rec.coin == 0)
+    W.gametime = W.gametime + 5
+    W.Fire("CHAT_MSG_MONEY", "You loot 3 Silver")
+    check("...loot a few seconds later does", rec.coin == 300, rec.coin)
+    SlashCmdList.SHMONEY("remove |cffffffff|Hitem:4338::::|h[Mageweave Cloth]|h|r")
+    check("/shmoney remove takes an item out of the session", rec.items[4338] == nil and rec.itemsBy.mob[4338] == nil)
+    C_Item, W.lootSources = realCItem, nil
+    ns.Session.Stop(true)
+end
+
+print("Secret values (dungeons and raids)")
+do
+    -- a stand-in for the client's secret values: any use beyond passing it around is an error
+    local SECRET = setmetatable({}, { __index = function() error("attempt to index a secret value") end,
+        __eq = function() error("compare secret") end, __concat = function() error("concat secret") end })
+    issecretvalue = function(v) return rawequal(v, SECRET) end
+    local saved = { UnitGUID, UnitName, UnitIsTapDenied, UnitCanAttack, UnitIsDead, GetLootSourceInfo, C_NamePlate }
+    if ns.Session.current then ns.Session.Stop(true) end
+    ns.db.errors = nil
+    UnitGUID = function() return SECRET end
+    UnitName = function(u) if u == "player" then return "Tester" end return SECRET end
+    UnitIsTapDenied = function() return SECRET end
+    UnitCanAttack = function() return SECRET end
+    GetLootSourceInfo = function() return SECRET, 1 end
+    W.target = { guid = "x", name = "x", dead = true }
+    ns.Session.CheckTarget()
+    W.lootSources = { "x" }; W.Fire("LOOT_READY"); W.Fire("LOOT_OPENED"); W.Fire("LOOT_CLOSED")
+    W.Fire("CHAT_MSG_LOOT", SECRET); W.Fire("CHAT_MSG_MONEY", SECRET)
+    local plate = { CreateTexture = function() error("no icon for a hidden mob") end }
+    C_NamePlate = { GetNamePlateForUnit = function() return plate end, GetNamePlates = function() return { plate } end }
+    ns.Safe("plate", ns.Mobs.UpdatePlate, "nameplate1")
+    check("hidden unit details: no errors anywhere", ns.db.errors == nil, ns.db.errors and ns.db.errors[1].msg)
+    check("...and nothing is counted from them", ns.Session.current == nil or ns.Session.current.kills == 0)
+    check("UnitQ: a secret argument is never passed on", ns.UnitQ(function() error("called") end, SECRET) == nil)
+    UnitGUID, UnitName, UnitIsTapDenied, UnitCanAttack, UnitIsDead, GetLootSourceInfo, C_NamePlate = (table.unpack or unpack)(saved, 1, 7)
+    issecretvalue, W.target, W.lootSources = nil, nil, nil
+    if ns.Session.current then ns.Session.Stop(true) end
+end
+
 print("Fits me: gathering skills")
 local wreck = ns.FindFarm("fish:floating-wreckage:feralas")
 local herbF; for _, f in ipairs(ns.Farms()) do if f.type == "herb" and (f.skillReq or 0) > 100 then herbF = f; break end end
@@ -399,7 +583,9 @@ ns.OnBlockedPopup("ADDON_ACTION_FORBIDDEN", "Shmoney")
 check("popup without the event is still recorded", #ns.db.blocked == nBlocked + 1 and W.printed[#W.printed]:find("popup") ~= nil)
 ns.OnBlockedPopup("ADDON_ACTION_FORBIDDEN", "OtherAddon")
 check("other addons' popups ignored", #ns.db.blocked == nBlocked + 1)
-SlashCmdList.SHMONEY("debug"); check("/shmoney debug shows taint logging state", (W.printed[#W.printed] .. W.printed[#W.printed - 1]):find("taint logging is") ~= nil)
+SlashCmdList.SHMONEY("debug"); check("/shmoney debug shows taint logging state", (W.printed[#W.printed - 1] .. W.printed[#W.printed - 2]):find("taint logging is") ~= nil)
+check("/shmoney debug says where to report (Discord or GitHub), not 'send me'", W.printed[#W.printed]:find("Discord") ~= nil and W.printed[#W.printed]:find("github") ~= nil)
+SlashCmdList.SHMONEY("debug clear"); check("/shmoney debug clear empties the lists", ns.db.errors == nil and ns.db.blocked == nil)
 
 print("Loot feed")
 ns.Session.Start(nil)

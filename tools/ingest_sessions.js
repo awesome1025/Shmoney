@@ -55,6 +55,15 @@ console.log(`sessions: ${known.size} stored (${added} new, ${bad} unreadable) fr
 // ------------------------------------------------------------------ aggregate
 const { load } = require("./farmgen/model.js");
 const M = load();
+// new items (raid loot the database doesn't have): what players' clients said about them; AH = median seen
+const seenAll = {};
+for (const { s } of known.values()) for (const [id, x] of Object.entries(s.seen || {})) {
+  const o = seenAll[id] = seenAll[id] || Object.assign({}, x, { ahs: [] });
+  if (x.ah > 0) o.ahs.push(x.ah);
+}
+for (const o of Object.values(seenAll)) { const a = o.ahs.sort((p, q) => p - q); o.ah = a.length ? a[a.length >> 1] : undefined; delete o.ahs; }
+const newIDs = new Set(Object.keys(seenAll).filter(id => !M.items[id] || M.items[id].seen));
+M.addSeen(seenAll);
 const byFarm = {};
 for (const { s } of known.values()) {
   if (s.secs < MIN_SECS) continue;
@@ -96,6 +105,8 @@ for (const [farm, list] of Object.entries(byFarm)) {
     ["coin" + per]: Math.round(coin / denom), ["other" + per]: Math.round(other), ["rareOther" + per]: Math.round(rareOther),
     items: kept.map(r => [r.id, Math.round(r.per * 10) / 10, r.rare ? 1 : 0, Math.round(r.value)]), bySpec,
   };
+  const seen = Object.fromEntries(kept.filter(r => newIDs.has(String(r.id))).map(r => [r.id, seenAll[r.id]]));
+  if (Object.keys(seen).length) measured[farm].seen = seen;
   // dungeon/raid sessions (auto-started inside, "instance:<id>"): which instance, and the usual group size
   const inst = list.find(s => s.instance);
   if (inst) {

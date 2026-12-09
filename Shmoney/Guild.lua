@@ -16,7 +16,7 @@ G.KEEP_DAYS = 45             -- members not heard from in 45 days drop off the b
 function G.Week(t) return math.floor(((t or time()) - G.WEEK_EPOCH) / 604800) end
 function G.WeekEnds() return G.WEEK_EPOCH + (G.Week() + 1) * 604800 end
 
-local function me() return (UnitName and UnitName("player")) or "?" end
+local function me() return ns.UnitQ(UnitName, "player") or "?" end
 local function guildName() return IsInGuild and IsInGuild() and GetGuildInfo and GetGuildInfo("player") or nil end
 function G.Sharing() return ns.db and ns.db.settings.guildShare ~= false end
 

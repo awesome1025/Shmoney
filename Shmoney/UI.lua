@@ -377,8 +377,21 @@ local function fillCard(f)
         if coin and coin > 0 then rowsData[#rowsData + 1] = { icon = "Interface\\Icons\\INV_Misc_Coin_01", name = "Coin", value = coin * scale } end
         for _, it in ipairs(f.items or {}) do
             local v = ns.PredictValue(it[1])
-            rowsData[#rowsData + 1] = { id = it[1], name = string.format("%s%.1f x %s", it[3] == 1 and ORANGE or "", it[2] * scale * itemMult(it[1]), itemName(it[1])),
-                value = v * it[2] * scale * itemMult(it[1]) }
+            local n = it[2] * scale * itemMult(it[1])
+            rowsData[#rowsData + 1] = { id = it[1], name = string.format("%s%.1f x %s", it[3] == 1 and ORANGE or "", n, itemName(it[1])),
+                value = v * n }
+            -- a box (Mithril Bound Trunk...): what's expected inside that many, at your prices
+            local box = ns.BoxContents(it[1])
+            if box and math.floor(box.total) >= ns.Prices.Value(it[1]) then
+                for k, x in ipairs(box.items) do
+                    if k > 5 then break end
+                    rowsData[#rowsData + 1] = { id = x[1], name = string.format("%s   %.1f x %s|r", GRAY, x[2] * n, itemName(x[1])), value = x[3] * n }
+                end
+                local rest = box.total - box.coin
+                for k, x in ipairs(box.items) do if k <= 5 then rest = rest - x[3] end end
+                if box.coin > 0 then rowsData[#rowsData + 1] = { icon = "Interface\\Icons\\INV_Misc_Coin_01", name = GRAY .. "   coin inside|r", value = box.coin * n } end
+                if rest * n >= 100 then rowsData[#rowsData + 1] = { name = GRAY .. "   everything else inside|r", value = rest * n } end
+            end
         end
         local other = f.otherPH or f.otherPR
         if other and other > 0 then rowsData[#rowsData + 1] = { name = GRAY .. "Everything else (vendor)", value = other * scale } end
@@ -665,16 +678,19 @@ local function fillGuildCard(r)
     k.title:SetText(classColor(r.name, r.class) .. (r.me and (GRAY .. " (you)|r") or ""))
     k.sub:SetText(r.me and "your numbers, as your guild sees them" or ("last heard " .. ns.FormatAge(time() - (e.seen or time())) .. " ago"))
     local weekly = e.week == ns.Guild.Week()
-    k.big:SetText(GREEN .. money(weekly and e.wb or 0) .. "/h|r"); k.bigNote:SetText("best this week")
-    local function fname(id) local f = id and ns.FindFarm(id); return f and ns.ShortFarmName(f.name) or "-" end
+    k.big:SetText(GREEN .. money(weekly and e.wb or 0) .. "/h|r"); k.bigNote:SetText("best session this week")
+    local function fname(id) local n = ns.FarmNameByID(id); return n and ns.ShortFarmName(n) or "" end
+    local function avg(val, secs) return (secs or 0) >= 60 and (money(math.floor(val * 3600 / secs)) .. "/h") or "-" end
     local L = {
         GOLD .. "This week|r",
-        "  Best: " .. WHITE .. money(weekly and e.wb or 0) .. "/h|r " .. GRAY .. (weekly and fname(e.wbf) or "") .. "|r",
+        "  Best session: " .. WHITE .. money(weekly and e.wb or 0) .. "/h|r " .. GRAY .. (weekly and fname(e.wbf) or "") .. "|r",
         "  Farmed: " .. WHITE .. money(weekly and e.wt or 0) .. "|r  in " .. ns.FormatDuration(math.floor(weekly and e.ws or 0)),
+        "  Average: " .. WHITE .. avg(weekly and e.wt or 0, weekly and e.ws or 0) .. "|r " .. GRAY .. "(all sessions)|r",
         " ",
         GOLD .. "All time|r",
-        "  Best: " .. WHITE .. money(e.ab or 0) .. "/h|r " .. GRAY .. fname(e.abf) .. "|r",
+        "  Best session: " .. WHITE .. money(e.ab or 0) .. "/h|r " .. GRAY .. fname(e.abf) .. "|r",
         "  Farmed: " .. WHITE .. money(e.at or 0) .. "|r  in " .. ns.FormatDuration(math.floor(e.as or 0)),
+        "  Average: " .. WHITE .. avg(e.at or 0, e.as or 0) .. "|r " .. GRAY .. "(all sessions)|r",
     }
     local farms = {}
     for id, g in pairs(e.farms or {}) do farms[#farms + 1] = { id, g } end
@@ -867,7 +883,7 @@ function UI.Refresh()
         guildList:Update(selectedMember)
         fillGuildCard(selectedMember)
         local n = #ns.Guild.Members() - 1
-        statusText:SetText(string.format("%d guildmate%s sharing  -  week resets in %s  -  only sessions of 15+ min count for best g/h",
+        statusText:SetText(string.format("%d guildmate%s sharing  -  week resets in %s  -  Best g/h = best single session of 15+ min",
             n, n == 1 and "" or "s", ns.FormatDuration(math.max(0, ns.Guild.WeekEnds() - time()))))
         return
     end

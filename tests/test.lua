@@ -357,6 +357,14 @@ do
     ns.Session.Stop(true)
 end
 
+print("What's inside a box")
+do
+    local b = ns.BoxContents(21228)
+    check("a Mithril Bound Trunk lists its expected contents and coin", b and #b.items > 3 and b.coin > 0 and b.total > b.coin)
+    local sum = b.coin; for _, x in ipairs(b.items) do sum = sum + x[3] end
+    check("...and its value is what's inside, at your prices", math.abs(sum - b.total) < 1 and ns.PredictValue(21228) >= math.floor(b.total))
+end
+
 print("Secret values (dungeons and raids)")
 do
     -- a stand-in for the client's secret values: any use beyond passing it around is an error
@@ -711,10 +719,10 @@ ns.Session.OnSpellSucceeded("Herb Gathering")
 check("a herb gather picks the zone's herb route", ns.Session.current and ns.Session.current.farm == "herb:feralas", ns.Session.current and ns.Session.current.farm)
 ns.Session.Stop(true)
 W.realZone = "Blasted Lands"
-ns.Session.Start(ns.FindFarm("mob:blasted-lands:black-slayer"))
+ns.Session.Start(ns.FindFarm("mob:blasted-lands:tainted-scar"))
 W.target = { guid = "Creature-0-1-1-1-5988-78", name = "Scorpok Stinger", dead = true }
 W.Tick(1)
-check("a farm you picked yourself is never changed", ns.Session.current.farm == "mob:blasted-lands:black-slayer")
+check("a farm you picked yourself is never changed", ns.Session.current.farm == "mob:blasted-lands:tainted-scar")
 ns.Session.Stop(true); W.target = nil; W.realZone = nil
 
 print("Drop data")
@@ -814,7 +822,11 @@ local msgs = ns.Guild.Encode({ week = 9, class = "MAGE", wb = 500000, wbf = "mob
 check("guild: every message fits WoW's 255 bytes", (function() for _, m in ipairs(msgs) do if #m > 254 then return false end end return #msgs == 2 end)())
 local st = {}
 for _, m in ipairs(msgs) do ns.Guild.Receive(m, "Bob-Realm", st) end
-check("guild: summary + per-farm bests arrive", st["Bob-Realm"] and st["Bob-Realm"].wb == 500000 and st["Bob-Realm"].farms["fish:b"] == 300000 and st["Bob-Realm"].class == "MAGE")
+check("guild: summary + per-farm bests arrive", st["Bob"] and st["Bob"].wb == 500000 and st["Bob"].farms["fish:b"] == 300000 and st["Bob"].class == "MAGE")
+for _, m in ipairs(msgs) do ns.Guild.Receive(m, "Tester Forever", st) end
+check("guild: your own broadcast coming back isn't a second you (any realm format)", st["Tester"] == nil and st["Tester Forever"] == nil)
+check("guild: dungeon sessions are named", ns.FarmNameByID("instance:289") == "Scholomance" and ns.FarmNameByID("instance:229:ubrs") == "Upper Blackrock Spire"
+    and ns.FarmNameByID("instance:99999") == "Dungeon 99999" and ns.FarmNameByID("custom") == nil)
 ns.Guild.Receive("X|1", "Bob-Realm", st)
 check("guild: opting out drops you from their boards", st["Bob-Realm"] == nil)
 local gs = ns.Guild.Store()

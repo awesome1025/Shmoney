@@ -1,7 +1,7 @@
 -- Shmoney: saved data, farm helpers, events and slash commands.
 -- Informational only: it never moves, targets, loots, buys or sells for you.
 local ADDON, ns = ...
-ns.VERSION = "1.0.2"
+ns.VERSION = "1.0.3"
 ns.URL = "https://github.com/awesome1025/Shmoney"
 ns.DISCORD = "https://discord.gg/gGTABbGSVj"
 ns.CURSEFORGE = "https://www.curseforge.com/wow/addons/shmoney-gold-farm-finder-tracker"
@@ -77,6 +77,28 @@ function ns.FindFarm(id)
     end
     return byID[id]
 end
+-- Dungeon and raid names by instance id (classic ids; new ones are learned when you track a session inside).
+ns.INSTANCE_NAMES = { [33] = "Shadowfang Keep", [34] = "The Stockade", [36] = "The Deadmines", [43] = "Wailing Caverns",
+    [47] = "Razorfen Kraul", [48] = "Blackfathom Deeps", [70] = "Uldaman", [90] = "Gnomeregan", [109] = "Sunken Temple",
+    [129] = "Razorfen Downs", [189] = "Scarlet Monastery", [209] = "Zul'Farrak", [229] = "Blackrock Spire",
+    [230] = "Blackrock Depths", [249] = "Onyxia's Lair", [289] = "Scholomance", [309] = "Zul'Gurub", [329] = "Stratholme",
+    [349] = "Maraudon", [389] = "Ragefire Chasm", [409] = "Molten Core", [429] = "Dire Maul", [469] = "Blackwing Lair",
+    [509] = "Ruins of Ahn'Qiraj", [531] = "Temple of Ahn'Qiraj", [533] = "Naxxramas" }
+
+-- A farm's name from its id, also for dungeon and raid sessions ("instance:289" -> "Scholomance",
+-- "instance:229:ubrs" -> "Upper Blackrock Spire"). nil for no farm.
+function ns.FarmNameByID(id)
+    if type(id) ~= "string" or id == "" or id == "custom" then return nil end
+    local f = ns.FindFarm(id)
+    if f then return f.name end
+    local inst, wing = id:match("^instance:(%d+):?(%w*)$")
+    if not inst then return id end
+    inst = tonumber(inst)
+    for _, w in ipairs((ns.INSTANCE_WINGS and ns.INSTANCE_WINGS[inst]) or {}) do if w.key == wing then return w.name end end
+    local learned = ns.db and ns.db.instanceNames
+    return (learned and learned[inst]) or ns.INSTANCE_NAMES[inst] or ("Dungeon " .. inst)
+end
+
 -- The farm's current name (names change between versions; sessions keep the one they were saved with).
 function ns.FarmName(rec)
     local f = rec and rec.farm and ns.FindFarm(rec.farm)
@@ -86,8 +108,24 @@ end
 -- Live prediction in copper per hour (per run for dungeons), repriced with your current prices.
 -- source = "model" (generated) or "measured" (community sessions, when present).
 -- Value of one unit for predictions: your price, or a box's expected contents (Mithril Bound Trunk etc.).
+-- A box's contents at your prices: { coin = copper, items = { {id, perBox, value}, ... } (most valuable first), total }.
+function ns.BoxContents(id)
+    local b = ns.FARM_BOX and (ns.FARM_BOX[id] or ns.FARM_BOX[tostring(id)])
+    if not b then return nil end
+    local out = { coin = b.c or 0, items = {}, total = b.c or 0 }
+    for _, x in ipairs(b.i or {}) do
+        local v = ns.Prices.Value(x[1]) * x[2]
+        out.items[#out.items + 1] = { x[1], x[2], v }
+        out.total = out.total + v
+    end
+    table.sort(out.items, function(a, b2) return a[3] > b2[3] end)
+    return out
+end
+
 function ns.PredictValue(id)
     local v = ns.Prices.Value(id)
+    local live = ns.BoxContents(id)
+    if live then return math.max(v, math.floor(live.total)) end
     local c = ns.FARM_CONTENTS and (ns.FARM_CONTENTS[id] or ns.FARM_CONTENTS[tostring(id)])
     if c and c > v then return c end
     return v

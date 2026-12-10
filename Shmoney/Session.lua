@@ -222,6 +222,8 @@ function S.AutoStart(kind)
         rec.farm = "instance:" .. inst.id
         rec.farmName = inst.name .. S.InstanceLabel(inst)
         rec.group = GetNumGroupMembers and math.max(1, GetNumGroupMembers()) or 1
+        ns.db.instanceNames = ns.db.instanceNames or {}
+        ns.db.instanceNames[inst.id] = inst.name -- so the leaderboard can name new raids from their id
     end
     S.current, ns.charDB.active, counted = rec, rec, {}
     ns.Print("tracking " .. rec.farmName .. " (started automatically). Stop saves it. /shmoney autostart off turns this off.")

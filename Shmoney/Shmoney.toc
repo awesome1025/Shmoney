@@ -3,7 +3,7 @@
 ## Notes: Farm finder and gold/hour tracker for WoW Forever: find a farm, play, and see your real gold per hour.
 ## X-License: GPL-2.0
 ## Author: TFG
-## Version: 1.0.2
+## Version: 1.0.3
 ## SavedVariables: ShmoneyDB
 ## SavedVariablesPerCharacter: ShmoneyCharDB
 ## OptionalDeps: Auctionator, TradeSkillMaster, TomTom

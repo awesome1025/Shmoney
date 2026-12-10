@@ -17,6 +17,9 @@ function G.Week(t) return math.floor(((t or time()) - G.WEEK_EPOCH) / 604800) en
 function G.WeekEnds() return G.WEEK_EPOCH + (G.Week() + 1) * 604800 end
 
 local function me() return ns.UnitQ(UnitName, "player") or "?" end
+-- "Name-Realm" / "Name Realm" -> "Name" (character names have neither dashes nor spaces)
+local function short(name) return type(name) == "string" and (name:match("^([^%-%s]+)") or name) or name end
+G.Short = short
 local function guildName() return IsInGuild and IsInGuild() and GetGuildInfo and GetGuildInfo("player") or nil end
 function G.Sharing() return ns.db and ns.db.settings.guildShare ~= false end
 
@@ -73,6 +76,8 @@ end
 -- Apply one message from `sender` to the guild's table. Returns the kind handled.
 function G.Receive(msg, sender, store)
     if type(msg) ~= "string" or not sender then return nil end
+    sender = short(sender)
+    if sender == me() then return nil end -- your own broadcast coming back (you're on the board anyway)
     store = store or G.Store()
     if not store then return nil end
     local p = split(msg, "|")
@@ -93,7 +98,7 @@ function G.Receive(msg, sender, store)
     elseif kind == "X" then
         store[sender] = nil
     elseif kind == "R" then
-        if (sender:match("^([^%-]+)") or sender) ~= me() then G.ReplySoon() end -- WoW sends "Name-Realm"
+        G.ReplySoon()
     else return nil end
     if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
     return kind
@@ -157,8 +162,8 @@ function G.Members()
     local cutoff = time() - G.KEEP_DAYS * 86400
     local mine = me()
     for name, e in pairs(store) do
-        local short = name:match("^([^%-]+)") or name
-        if short ~= mine and (e.seen or 0) >= cutoff then out[#out + 1] = { name = short, e = e } end
+        local n = short(name)
+        if n ~= mine and (e.seen or 0) >= cutoff then out[#out + 1] = { name = n, e = e } end
     end
     local s = G.MyStats()
     s.seen = time()
@@ -174,7 +179,7 @@ function G.Table(period, sort, filter)
     filter = (filter or ""):lower()
     local wk, rows = G.Week(), {}
     local week = period ~= "all"
-    local function farmName(id) local f = id and ns.FindFarm(id); return f and f.name or (id and id ~= "custom" and id) or "" end
+    local function farmName(id) return ns.FarmNameByID(id) or "" end
     for _, m in ipairs(G.Members()) do
         local e = m.e
         local cur = not week or e.week == wk

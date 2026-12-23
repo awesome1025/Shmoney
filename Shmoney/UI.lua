@@ -230,6 +230,8 @@ local function overviewText(f)
     if f.untested then
         L[#L + 1] = ORANGE .. "Untested lead|r" .. GRAY .. " - nobody has tracked this yet. Run a session and the numbers become real.|r"
         if f.untestedNote then L[#L + 1] = f.untestedNote end
+    elseif f.note then
+        L[#L + 1] = f.note
     end
     if f.warning then L[#L + 1] = ORANGE .. f.warning .. "|r" end
     if f.reportedGPH then
@@ -338,7 +340,10 @@ local function buildCard(parent)
     c.start:SetPoint("BOTTOMLEFT", 8, 8)
     c.way = Button(c, "Waypoint", 84, function() if selected then ns.Waypoint(selected) end end)
     c.way:SetPoint("LEFT", c.start, "RIGHT", 4, 0)
-    c.macro = Button(c, "Target macro", 104, function() if selected then ns.Macros.Create(selected) end end)
+    c.macro = Button(c, "Target macro", 104, function()
+        if not selected then return end
+        if selected.guide then ns.Guide.Start(selected) else ns.Macros.Create(selected) end
+    end)
     c.macro:SetPoint("LEFT", c.way, "RIGHT", 4, 0)
     -- route tab: record / stop / delete your own loop
     c.rec = Button(c, "Record route", 110, function()
@@ -417,7 +422,8 @@ local function fillCard(f)
     local running = ns.Session.current
     c.start:SetText(running and "Stop farm" or "Start farm")
     c.start:SetEnabled(running ~= nil or f ~= nil)
-    c.macro:SetEnabled(f.type == "mob")
+    c.macro:SetText(f.guide and "Run guide" or "Target macro")
+    c.macro:SetEnabled(f.type == "mob" or f.guide ~= nil)
     c.way:SetEnabled(f.x ~= nil)
 end
 

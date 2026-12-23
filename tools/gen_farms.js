@@ -386,13 +386,24 @@ function soloRoutes() {
       if (!go || !M.goLoot[go.data1]) throw new Error(r.id + ": no chest loot for " + k.object);
       add(M.ev(M.goLoot[go.data1]), k.count);
     }
+    // a run guide (Shmoney/Guide.lua): the shared steps of its base (solo_routes.json "guides"), minus the ones
+    // this route skips, with this route's tip first on the steps it has one for
+    let guide;
+    if (r.guide) {
+      const b = spec.guides[r.guide.base]; if (!b) throw new Error(r.id + ": unknown guide base " + r.guide.base);
+      const skip = new Set(r.guide.skip || []), tips = r.guide.tips || {};
+      for (const id of [...skip, ...Object.keys(tips)]) if (!b.steps.some(x => x.id === id)) throw new Error(r.id + ": no guide step " + id);
+      guide = { instance: b.instance, name: b.name, entrance: b.entrance ? { ...b.entrance } : undefined,
+        steps: b.steps.filter(x => !skip.has(x.id)).map(x => ({ t: x.t, boss: x.boss, out: x.out || undefined, fights: x.fights,
+          tip: [tips[x.id], x.tip].filter(Boolean).join(" ") || undefined })) };
+    }
     const runsPH = Math.min(RUNS_CAP, 60 / r.runMinutes);
     const il = itemList(counts, runsPH, 8);
     const perRun = coin + itemList(counts, 1, 99).kept.reduce((s, x) => s + (x.rare ? 0 : x.value), 0) + itemList(counts, 1, 99).other;
     out.push({ id: "dungeon:" + r.id, type: "dungeon", name: r.name, zone: r.dungeon, instanceMap: r.map || undefined,
       lvlMin: r.minLevel, lvlMax: Math.max(lvlMax, r.minLevel), classes: r.classes, profession: r.profession,
       mobs: [(kills ? kills + " kills" : "") + (picks ? (kills ? ", " : "") + picks + " pickpockets" : "") || "no classic data"],
-      steps: r.steps, warning: [r.warning, REALS_DUNGEONS.has(r.dungeon) ? "Undermine Reals from the bosses aren't counted (once per boss per day)." : null].filter(Boolean).join(" ") || undefined, reportedGPH: r.reported, reportedText: r.reportedText, source: r.source, requires: r.requires,
+      steps: r.steps || (guide && guide.steps.map(x => x.t)), guide, warning: [r.warning, REALS_DUNGEONS.has(r.dungeon) ? "Undermine Reals from the bosses aren't counted (once per boss per day)." : null].filter(Boolean).join(" ") || undefined, reportedGPH: r.reported, reportedText: r.reportedText, source: r.source, requires: r.requires,
       runMinutes: r.runMinutes, perHour: r1(runsPH), unit: "runs",
       coinPH: Math.round(coin * runsPH), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
       predPerRun: Math.round(perRun), predGPH: Math.round(perRun * runsPH), killsPerRun: kills });
@@ -404,8 +415,10 @@ function soloRoutes() {
 // ---------------------------------------------------------------------------------- low-level dungeons at 60
 // Instances whose mobs are all level 50 or lower: a level 60 of any class can full-clear them solo.
 // Run time = 3 min in/out + ~12 s per mob (pull, kill, loot); max 5 runs/hour. Rare spawns are left out.
-const LOW_REPORTED = { "Scarlet Monastery": [10, 15] }; // player reports on Forever (pixelnitro.com)
-const LOW_NOTES = { "Uldaman": "Forever: Obsidian Sentinel blues now sell for half vendor price (hotfix Nov 23)." };
+const LOW_REPORTED = { "Scarlet Monastery": [10, 15], // player reports on Forever (pixelnitro.com)
+  "Zul'Farrak": [55, 85] }; // Fury Warrior clears, Dec 2026 (leprestore.com, rankedboost.com)
+const LOW_NOTES = { "Uldaman": "Forever: Obsidian Sentinel blues now sell for half vendor price (hotfix Nov 23).",
+  "Zul'Farrak": "Reported best on a geared Fury Warrior (55-85 g/h, more with Enchanting to disenchant the boss greens). The Classic mage graveyard kite doesn't work on Forever: Frost Nova breaks on Blizzard damage and slows were cut." };
 function lowLevelClears() {
   const maps = {}; for (const r of q("select entry, map_type, map_name from map_template order by patch")) maps[r.entry] = r;
   const out = [];
@@ -565,7 +578,9 @@ function untestedFarms() {
       lvlMin: Math.min(...lv), lvlMax: lvMax, mobs: sp.mobs, perHour: r1(kills), unit: "kills",
       coinPH: Math.round(coin), otherPH: Math.round(il.other), rareOtherPH: Math.round(il.rareOther), items: il.kept,
       skinning: skin, req: skin ? { skinning: skinReq(lvMax) } : undefined, predGPH: Math.round(val),
-      untestedNote: sp.note, warning: sp.warning });
+      untestedNote: sp.note, warning: sp.warning,
+      // a lead players have already reported numbers for is a real farm: it shows under All, reported first
+      ...(sp.reported ? { untested: undefined, reportedGPH: sp.reported, source: sp.source, note: sp.note } : {}) });
   }
   return out;
 }
@@ -630,6 +645,7 @@ for (const f of farms) { const n = (M.OVERRIDE._names || {})[f.id]; if (n) f.nam
 const itemNames = {};
 for (const f of farms) {
   f.map = M.uiMapID[f.zone];
+  if (f.guide && f.guide.entrance) f.guide.entrance.map = M.uiMapID[f.guide.entrance.zone];
   f.items = f.items.map(r => { itemNames[r.id] = (M.items[r.id] || {}).name; return [r.id, r1(r.perHour), r.rare ? 1 : 0, Math.round(r.value)]; });
   const ms = M.measured[f.id]; if (ms) f.measured = ms;
 }

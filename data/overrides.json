@@ -26,6 +26,55 @@
   },
   "_untested": [
     {
+      "id": "mob:eastern-plaguelands:zul-mashar",
+      "name": "Runecloth & Mojo - Zul'Mashar",
+      "zone": "Eastern Plaguelands",
+      "mobs": ["Mossflayer Scout", "Mossflayer Shadowhunter", "Mossflayer Cannibal"],
+      "ks": 20,
+      "reported": [50, 100],
+      "source": "mein-mmo.de (Frostadamus run, Dec 4 2026)",
+      "note": "Popular Forever farm: the troll camp in northeast Eastern Plaguelands. Runecloth (the legendary staff needs Mooncloth and Runecloth bolts), Powerful Mojo, greens and potions. Reported 50 g/h at first, 94-100 with world buffs. Lucky epics push it higher; those aren't counted. Players also hunt the Arcanite Rifle plans here (reported ~95g)."
+    },
+    {
+      "id": "mob:winterspring:frostwhisper-gorge",
+      "name": "Frostwhisper Gorge giants - Winterspring",
+      "zone": "Winterspring",
+      "mobs": ["Frostmaul Giant", "Frostmaul Preserver"],
+      "ke": 50,
+      "reported": [59, 83],
+      "source": "player posts on X, Dec 2026 (with mining the Rich Thorium in the gorge)",
+      "note": "Kill the Frostmaul giants in Frostwhisper Gorge, south Winterspring. The reported 59-83 g/h includes mining the Rich Thorium veins there; the giants alone make less.",
+      "warning": "Level 59-60 elites."
+    },
+    {
+      "id": "mob:un-goro-crater:devilsaurs",
+      "name": "Devilsaur Leather - Un'Goro",
+      "zone": "Un'Goro Crater",
+      "mobs": ["Devilsaur", "Ironhide Devilsaur", "Tyrant Devilsaur"],
+      "ke": 60,
+      "reported": [70, 110],
+      "source": "player posts on X, Dec 18 2026",
+      "note": "Skinning loop: kill and skin every devilsaur around the crater. Devilsaur Leather is the money (Devilsaur set for hunters and rogues). Needs Skinning 300.",
+      "warning": "Elites that hit hard and patrol; they also get contested on busy layers."
+    },
+    {
+      "id": "mob:un-goro-crater:stone-guardians",
+      "name": "Guardian Stone & Essence of Earth - Un'Goro",
+      "zone": "Un'Goro Crater",
+      "mobs": ["Stone Guardian"],
+      "ke": 45,
+      "note": "Loop from the northwest (near the Silithus path), round the north side of Fire Plume Ridge, then hug the east wall. Guardian Stones are the main money, Essence of Earth next."
+    },
+    {
+      "id": "mob:eastern-plaguelands:tyrs-hand",
+      "name": "Tyr's Hand mix - Scarlet Crusade",
+      "zone": "Eastern Plaguelands",
+      "mobs": ["Scarlet Enchanter", "Scarlet Warder", "Scarlet Cleric", "Scarlet Praetorian", "Scarlet Curate", "Scarlet Archmage"],
+      "ke": 35,
+      "note": "A Ret Paladin tracked an hour here on Dec 18 and came close to 100 g/h, but one green staff (38-40g) made a big part of it. Runecloth, coin, greens; drink at Light's Hope between laps.",
+      "warning": "Elite humanoids in groups; casters run and call for help."
+    },
+    {
       "id": "mob:dustwallow-marsh:wyrmbog-whelps",
       "name": "Wyrmbog whelps (Small Flame Sac)",
       "zone": "Dustwallow Marsh",

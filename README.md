@@ -32,11 +32,13 @@ The setup window opens the first time. Set your **legacy perk ranks** there, bec
 | Track a session | Just play: the clock starts on your first kill, loot or gather. Or pick a farm and press **Start** |
 | Resize the tracker | The arrow switches tiny → detailed → the main window. The **-** shrinks it again |
 | Take a break | Go AFK and the clock stops until you're back. **Pause** works too |
+| Come back another day | Logged off for more than 30 minutes? Your last session is saved to History and a new one starts at your first kill. A `/reload` carries on the same session |
+| Run Zul'Farrak | Walk in and the run guide for your class opens: one step at a time, moving on when each boss dies (**Next** / **Back** or a keybind for the rest), your run time against your best, and your instance entries this hour (Forever allows 5). Outside, the arrow points to the entrance. `/shmoney guide` picks another class's route, **X** closes it |
 | See past sessions | **History** tab: every session with time, earnings and gold per hour, plus your best and average on each farm |
 | Check crafts | **Crafting** tab: profit per craft at current prices |
 | Share results | `/shmoney export`, then paste the code in #export-codes on the [Shmoney Discord](https://discord.gg/gGTABbGSVj). Codes contain no character, realm or account names. The last code is Shmoney's drop counts (see below) |
 
-**Other commands:** `/shmoney setup`, `pause`, `stop`, `hud`, `minimap`, `autostart on|off`, `price auto|tsm|auctionator|vendor`, `patience quick|normal|patient`, `legacy <perk> <rank>`, `remove [item]`, `status`. Type `/shmoney help` for the full list.
+**Other commands:** `/shmoney setup`, `pause`, `stop`, `hud`, `minimap`, `autostart on|off`, `price auto|tsm|auctionator|vendor`, `patience quick|normal|patient`, `legacy <perk> <rank>`, `remove [item]`, `guide [name] | next | back | off`, `status`. Type `/shmoney help` for the full list.
 
 ### How values work
 

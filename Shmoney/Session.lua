@@ -94,6 +94,7 @@ function S.Start(farm)
     counted = {}
     if S.current.farmType == "dungeon" and IsInInstance and IsInInstance() then S.current.runs = 1 end
     ns.Print("started " .. S.current.farmName .. ". The clock starts with your first kill, loot or gather.")
+    if farm and farm.guide and ns.Guide then ns.Safe("guide", ns.Guide.Start, farm, true) end
     if farm and ns.Map and (farm.spots or farm.x) then ns.Safe("map", ns.Map.SetFarm, farm) end
     if ns.HUD then ns.HUD.Show() end
     ns.Refresh()
@@ -221,6 +222,9 @@ function S.AutoStart(kind)
         rec.instance, rec.farmType, rec.runs = inst, "mob", 1
         rec.farm = "instance:" .. inst.id
         rec.farmName = inst.name .. S.InstanceLabel(inst)
+        -- running a guide for this instance: the session is that route's, so its numbers land on it
+        local gf = ns.Guide and ns.Guide.Farm()
+        if gf and gf.guide.instance == inst.id then rec.farm, rec.farmName, rec.farmType = gf.id, gf.name, "dungeon" end
         rec.group = GetNumGroupMembers and math.max(1, GetNumGroupMembers()) or 1
         ns.db.instanceNames = ns.db.instanceNames or {}
         ns.db.instanceNames[inst.id] = inst.name -- so the leaderboard can name new raids from their id
@@ -727,6 +731,7 @@ function S.OnZoneChange()
         if not rec.waiting then begin(rec) end -- the first run's clock waits for its first kill
     end
     wasInInstance = inInst and true or false
+    if S.current then S.current.inside = wasInInstance end -- saved, so a /reload inside isn't a new run
 end
 
 -- Combat start/end (PLAYER_REGEN_DISABLED/ENABLED). In a dungeon or raid, a fight you come out of alive
@@ -747,6 +752,7 @@ end
 -- Called every second.
 function S.Tick()
     local rec = S.current
+    if rec then rec.seenAt = now() end -- last second you were online (saved at logout), for S.Restore
     if not rec or rec.paused or rec.waiting then return end
     if rec.outside and not ns.UnitQ(UnitIsDeadOrGhost, "player") then
         -- resurrected outside after a wipe and not going back in: after a while the run is over
@@ -764,12 +770,26 @@ function S.Tick()
     if rec.instance and GetNumGroupMembers then rec.group = math.max(rec.group or 1, GetNumGroupMembers()) end
 end
 
--- Restore an unfinished session after /reload or relog.
+-- Restore an unfinished session after /reload or relog. After a long break (logged off for the night, a few
+-- days away) the old session is over: it's saved to History and the next kill or loot starts a new one.
+S.RESUME_MAX = 1800
 function S.Restore()
     local a = ns.charDB.active
-    if a and a.start then
+    if not (a and a.start) then return end
+    -- sessions from before 1.0.4 have no seenAt: start + clock time is the earliest you could have left
+    local away = now() - (a.seenAt or ((a.start or 0) + (a.active or 0)))
+    if away > S.RESUME_MAX then
+        S.current = a
+        a.afk, a.waiting = nil, false
+        if a.feed and a.feed[1] then a.feed[1].open = nil end
+        ns.Print("you were away " .. ns.FormatAge(away) .. " - closed your last session (" .. ns.FarmName(a) .. ").")
+        S.Stop()
+        return
+    end
+    do
         S.current = a
         a.afk = nil
+        wasInInstance = a.inside and true or false
         a.waiting = not a.paused -- carries on by itself at your next kill, loot or gather (a manual pause stays)
         if a.feed and a.feed[1] then a.feed[1].open = nil end
         ns.Print("restored your unfinished session (" .. ns.FarmName(a) .. ") - it carries on at your next kill or loot.")

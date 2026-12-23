@@ -243,6 +243,7 @@
         "From the ledge, pet-pull King Gordok, keep Cho'Rush alive, kill the King.",
         "Talk to Mizzle for the Tribute chest. Every guard reset costs a chest item."
       ],
+      "warning": "Nerfed through December: the Tribute buffs now drop when you die (Dec 3) and BoP loot only goes to players at the kill (Dec 7), so selling chest runs is over. The 55-90 g/h reports are from before the nerfs.",
       "source": "conquestcapped.com hunter tribute guide"
     },
     {
@@ -474,6 +475,595 @@
       ],
       "warning": "The big version uses a ledge the ogres can't reach: reported as a bug, and Blizzard suspended Blackmaw Hold abusers. Unverified claims.",
       "source": "WoW Forever community posts, conquestcapped.com"
+    },
+    {
+      "id": "zf-warrior",
+      "name": "Solo ZF bosses - Warrior",
+      "classes": [
+        "WARRIOR"
+      ],
+      "reported": [
+        55,
+        85
+      ],
+      "source": "iggm.com (Dec 18), leprestore.com (Dec 7 player report)",
+      "requires": [
+        "Fury (good gear) or Prot (safer, slower)",
+        "Gore Drinker or another self-heal weapon helps"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "antusul": "Pop your cooldowns at the start: Antu'sul is where warriors die. Kill the totems first.",
+          "theka": "Sunder x5, Hamstring, step out, then Intercept him at about 30% so he can't go immune.",
+          "wall": "You can Hamstring a scarab and Intercept it to get up the wall.",
+          "ruuzlu": "Retaliation or Demoralizing Shout on the elite pair."
+        }
+      }
+    },
+    {
+      "id": "zf-paladin",
+      "name": "Solo ZF bosses - Paladin",
+      "classes": [
+        "PALADIN"
+      ],
+      "reported": [
+        57,
+        75
+      ],
+      "source": "azerothmeta.com (Prot, Dec 14 estimate), rankedboost.com",
+      "requires": [
+        "Prot is safest (Holy Shield, Retribution Aura, Thorium Shield Spike); Ret works in good gear",
+        "The Dec 7 paladin changes cut Holy Shield damage about 18%"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "skip": [
+          "antusul"
+        ],
+        "tips": {
+          "gate": "Retribution Aura and Holy Shield up before the first pull.",
+          "theka": "Open with Seal of Wisdom and judge it, then Righteousness. Hammer of Justice at 30%.",
+          "zumrah": "Let the zombies stack on you in Holy Shield and Consecrate.",
+          "ukorz": "Divine Shield breaks his animal form effect."
+        }
+      }
+    },
+    {
+      "id": "zf-hunter",
+      "name": "Solo ZF bosses - Hunter",
+      "classes": [
+        "HUNTER"
+      ],
+      "source": "rankedboost.com (Dec 2026)",
+      "requires": [
+        "Beast Mastery with a good pet",
+        "A mouseover macro for the totems"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "gate": "Dismiss your pet before you go in; call it at Antu'sul.",
+          "antusul": "Pet on Antu'sul, you shoot the totems.",
+          "theka": "Intimidation at 35% stops him going immune.",
+          "zumrah": "Don't Feign Death until Zum'rah is dead.",
+          "velratha": "Send the pet onto the trolls by the pool first.",
+          "gahzrilla": "Shoot him from the water."
+        }
+      }
+    },
+    {
+      "id": "zf-druid",
+      "name": "Solo ZF bosses - Feral Druid",
+      "classes": [
+        "DRUID"
+      ],
+      "source": "rankedboost.com (Dec 2026)",
+      "requires": [
+        "Feral, tank in Bear form (Dire Cat Form damage was cut 50% on Dec 16)"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "gate": "Prowl past the first packs.",
+          "antusul": "Bear form. Frenzied Regeneration before 30% health.",
+          "theka": "Bash him at 30%.",
+          "zumrah": "Swipe the zombies.",
+          "wall": "Root a scarab (rank 1 Roots), walk to the second block and Feral Charge it to get up the wall.",
+          "gahzrilla": "Keep Feral Charge for his knockback."
+        }
+      }
+    },
+    {
+      "id": "zf-priest",
+      "name": "Solo ZF bosses - Shadow Priest",
+      "classes": [
+        "PRIEST"
+      ],
+      "source": "rankedboost.com (Dec 2026)",
+      "requires": [
+        "Shadow, good gear",
+        "A non-Shadow wand: Theka and the Dead Heroes are Shadow-immune"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "theka": "No stun: when he goes immune, finish him with Smite or the wand.",
+          "zumrah": "The Dead Heroes that rise are Shadow-immune: Smite them.",
+          "wall": "Hard on a 60% mount.",
+          "ukorz": "Vampiric Embrace and watch your mana."
+        }
+      }
+    },
+    {
+      "id": "zf-warlock",
+      "name": "Solo ZF bosses - Warlock",
+      "classes": [
+        "WARLOCK"
+      ],
+      "source": "no Forever guide yet: route inferred from the shared skeleton",
+      "requires": [
+        "Any spec with a Voidwalker or Felhunter"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "antusul": "Send the pet in to pull him out of the cave. Death Coil and Fear for space.",
+          "theka": "He goes Shadow-immune: switch to Fire (Searing Pain, Immolate) or let the pet hit him."
+        }
+      }
+    },
+    {
+      "id": "zf-rogue",
+      "name": "Solo ZF bosses - Rogue",
+      "classes": [
+        "ROGUE"
+      ],
+      "source": "no Forever guide yet: route inferred from the shared skeleton",
+      "requires": [
+        "Good gear: Antu'sul's basilisks and the pyramid pair are the hard parts"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "gate": "Stealth past all the trash.",
+          "antusul": "Kick his heals. Evasion when the basilisks come.",
+          "theka": "Kidney Shot at 30% stops him going immune.",
+          "zumrah": "Kick his heal."
+        }
+      }
+    },
+    {
+      "id": "zf-shaman",
+      "name": "Solo ZF bosses - Shaman",
+      "classes": [
+        "SHAMAN"
+      ],
+      "source": "no Forever guide yet: route inferred from the shared skeleton",
+      "requires": [
+        "Enhancement or Elemental, good gear"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "antusul": "Earth Shock his Healing Wave.",
+          "theka": "No stun: Fire and Nature damage still hit him when he goes immune.",
+          "zumrah": "Earth Shock his heal."
+        }
+      }
+    },
+    {
+      "id": "zf-mage",
+      "name": "Solo ZF bosses - Mage",
+      "classes": [
+        "MAGE"
+      ],
+      "source": "no Forever guide for the boss route yet; the old graveyard AoE kite is weaker on Forever (Frost Nova breaks on Blizzard, slows cut)",
+      "requires": [
+        "Frost, good gear: Antu'sul's elite basilisks are the hard part"
+      ],
+      "dungeon": "Zul'Farrak",
+      "map": 209,
+      "minLevel": 60,
+      "runMinutes": 12,
+      "kill": [
+        {
+          "mob": "Antu'sul",
+          "count": 1
+        },
+        {
+          "mob": "Theka the Martyr",
+          "count": 1
+        },
+        {
+          "mob": "Witch Doctor Zum'rah",
+          "count": 1
+        },
+        {
+          "mob": "Ruuzlu",
+          "count": 1
+        },
+        {
+          "mob": "Chief Ukorz Sandscalp",
+          "count": 1
+        },
+        {
+          "mob": "Hydromancer Velratha",
+          "count": 1
+        },
+        {
+          "mob": "Gahz'rilla",
+          "count": 1
+        }
+      ],
+      "warning": "Routes from Forever guide sites (Dec 2026), not yet tested by Shmoney players: your sessions make the numbers real. The wall climb and the pyramid evade trick use terrain and could be hotfixed.",
+      "guide": {
+        "base": "zf",
+        "tips": {
+          "antusul": "Kite in the valley, kill totems with Fire Blast. Ice Block if the basilisks catch you.",
+          "theka": "His immunity is physical and Shadow only: your Frost and Fire still hit.",
+          "zumrah": "Counterspell his heal. Don't stay in the graveyard - the zombies swarm."
+        }
+      }
     }
-  ]
+  ],
+  "guides": {
+    "zf": {
+      "name": "the Zul'Farrak entrance",
+      "instance": 209,
+      "entrance": {
+        "zone": "Tanaris",
+        "x": 38.7,
+        "y": 20
+      },
+      "_note": "Shared Zul'Farrak boss route (skip the trash). Steps: id, t (what to do), boss (ends the step when it dies), out (outside), tip. A route's guide picks steps by id ('skip' leaves some out) and overrides tips per id.",
+      "steps": [
+        {
+          "id": "enter",
+          "out": true,
+          "t": "Ride to Zul'Farrak in north Tanaris and go in.",
+          "tip": "Forever allows 5 instance entries an hour; the card counts yours."
+        },
+        {
+          "id": "gate",
+          "t": "Stay mounted past the first three troll packs: go between each pair, turn right round the stone blocks, keep right of the left-hand pack.",
+          "tip": "If trolls chase you, stop on high ground until they give up."
+        },
+        {
+          "id": "antusul",
+          "boss": "Antu'sul",
+          "t": "Ride up the long valley, left of the big fallen rock, then right across the sand to the red cave. Kill Antu'sul.",
+          "tip": "Kill his healing totems at once and interrupt Healing Wave. He keeps calling elite basilisks: save your big cooldown for him. Loot and leave and they give up."
+        },
+        {
+          "id": "theka",
+          "boss": "Theka",
+          "t": "Past the end of the broken wall to the scarab yard. Kill Theka the Martyr.",
+          "tip": "Single-target only near the scarabs. At 30% he turns immune to physical and Shadow for 30 s unless you stun him."
+        },
+        {
+          "id": "zumrah",
+          "boss": "Zum'rah",
+          "t": "On to the hut above the graveyard. Kill Witch Doctor Zum'rah.",
+          "tip": "Interrupt his heal and kill his ward. Climbing the ledge beside him drops the zombies. Open the chest by his hut."
+        },
+        {
+          "id": "wall",
+          "t": "Optional: right of the shut pyramid gate, jump onto the two stone blocks, then up the seam between the hill and the wall and drop into the corridor.",
+          "tip": "Hard on a 60% mount. It's a terrain trick that could be hotfixed."
+        },
+        {
+          "id": "ruuzlu",
+          "boss": "Ruuzlu",
+          "t": "Top of the pyramid: pull the two elite trolls along the platform past the bosses and wait behind the corner until Ruuzlu and Ukorz come down. Kill the elites, then Ruuzlu.",
+          "tip": "The elites can polymorph you. Don't pull the casters behind them."
+        },
+        {
+          "id": "ukorz",
+          "boss": "Ukorz",
+          "t": "Kill Chief Ukorz Sandscalp.",
+          "tip": "He calls adds at about 30%."
+        },
+        {
+          "id": "velratha",
+          "boss": "Velratha",
+          "t": "Through the gap left of the arch, slide down the hill to the pool. Kill Hydromancer Velratha.",
+          "tip": "No fall damage on that slide."
+        },
+        {
+          "id": "gahzrilla",
+          "boss": "Gahz'rilla",
+          "t": "With the Mallet of Zul'Farrak: ring the gong on the south rim and fight Gahz'rilla in the water.",
+          "tip": "No Mallet? Press Next. Fighting in the water stops his knock-up hurting."
+        },
+        {
+          "id": "out",
+          "t": "Ride out: southeast from the pool, east along the lane south of the pyramid, back down the valley. Kill the rares if they're up (Zerillis, Sandarr Dunereaver, Dustwraith).",
+          "tip": "A target macro for the three rares saves looking for them."
+        },
+        {
+          "id": "reset",
+          "out": true,
+          "t": "Reset the instance and go again.",
+          "tip": "Leave the group to reset, or have a friend or alt reset it. Fifth run of the hour? The stairs event (Nekrum and Sezz'ziz) needs AoE."
+        }
+      ]
+    }
+  }
 }

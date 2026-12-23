@@ -1,7 +1,7 @@
 -- Shmoney: saved data, farm helpers, events and slash commands.
 -- Informational only: it never moves, targets, loots, buys or sells for you.
 local ADDON, ns = ...
-ns.VERSION = "1.0.3"
+ns.VERSION = "1.0.4"
 ns.URL = "https://github.com/awesome1025/Shmoney"
 ns.DISCORD = "https://discord.gg/gGTABbGSVj"
 ns.CURSEFORGE = "https://www.curseforge.com/wow/addons/shmoney-gold-farm-finder-tracker"
@@ -306,6 +306,7 @@ local HELP = {
     "/shmoney autostart on|off - start tracking on your first kill, loot or gather (default on)",
     "/shmoney hud - show/hide the tracker",
     "/shmoney route record | stop | cancel | clear - record your loop for the farm you're on",
+    "/shmoney guide [name] | next | back | off - dungeon run guide (Zul'Farrak per class); keybinds in Key Bindings > Shmoney",
     "/shmoney map on|off - the farm's spots and loop on your world map and minimap",
     "/shmoney mobtips on|off - mob tooltips (worth per kill, stuns/kicks) and coins on farm mobs",
     "/shmoney guild [share on|off] - the guild leaderboard",
@@ -359,6 +360,7 @@ SlashCmdList.SHMONEY = function(msg)
         else ns.Print("removed " .. n .. " x " .. ((GetItemInfo and GetItemInfo(id)) or ("item " .. id)) .. " from this session."); ns.Refresh() end
     elseif cmd == "hud" then s.hud.shown = not s.hud.shown; ns.HUD.Refresh()
     elseif cmd == "minimap" then ns.Minimap.Toggle()
+    elseif cmd == "guide" then ns.Guide.Slash(rest)
     elseif cmd == "route" then
         local v = rest:lower()
         if v == "record" or v == "start" or v == "" then ns.Route.Start()
@@ -442,6 +444,7 @@ local function onEvent(self, event, ...)
         if ... == ADDON then ns.InitDB(); ns.FlushBlocked(); self:UnregisterEvent("ADDON_LOADED") end
     elseif event == "PLAYER_LOGIN" then
         ns.Session.Restore()
+        ns.Guide.Restore()
         for _, m in ipairs({ "Mobs", "Map", "Guild" }) do if ns[m] and ns[m].Init then ns.Safe(m:lower(), ns[m].Init) end end
         if C_Timer and C_Timer.After then C_Timer.After(8, function() ns.Legacy.LoginReminder() end) end
         if not ns.db.setupDone and C_Timer and C_Timer.After then C_Timer.After(4, function() if not ns.db.setupDone then ns.UI.ShowWelcome() end end) end
@@ -458,9 +461,13 @@ local function onEvent(self, event, ...)
     elseif event == "LOOT_READY" or event == "LOOT_OPENED" then ns.Session.OnLootOpened() -- fast auto loot can skip LOOT_OPENED
     elseif event == "LOOT_CLOSED" then ns.Session.OnLootClosed()
     elseif event == "BAG_UPDATE_DELAYED" then ns.Session.CheckBags(); if ns.HUD and ns.Session.current then ns.HUD.Refresh() end
-    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then ns.Session.OnZoneChange()
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        ns.Session.OnZoneChange()
+        ns.Safe("guide", ns.Guide.OnZoneChange)
     elseif event == "QUEST_COMPLETE" or event == "QUEST_FINISHED" then ns.Session.OnQuestWindow(event == "QUEST_COMPLETE")
-    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then ns.Session.OnCombat(event == "PLAYER_REGEN_DISABLED")
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+        ns.Session.OnCombat(event == "PLAYER_REGEN_DISABLED")
+        if event == "PLAYER_REGEN_ENABLED" then ns.Safe("guide", ns.Guide.OnCombatEnd) end
     end
 end
 f:SetScript("OnEvent", function(self, event, ...) ns.Safe(event, onEvent, self, event, ...) end)
@@ -477,6 +484,7 @@ f:SetScript("OnUpdate", function(_, dt)
         if ns.Map then ns.Safe("map", ns.Map.Tick) end
         if ns.HUD and ns.Session.current then ns.Safe("tracker", ns.HUD.Refresh) end
         if ns.Minimap then ns.Safe("minimap", ns.Minimap.Refresh) end
+        if ns.Guide.Farm() then ns.Safe("guide", ns.Guide.Refresh) end
     end
     if targetCheck >= 0.2 then targetCheck = 0; ns.Safe("kill check", ns.Session.CheckTarget) end
     if ns.Map then ns.Safe("minimap pins", ns.Map.OnUpdate, dt) end

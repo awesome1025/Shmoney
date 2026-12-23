@@ -1,0 +1,8 @@
+<Bindings>
+    <Binding name="SHMONEY_GUIDE_NEXT" header="SHMONEY" category="ADDONS">
+        Shmoney_GuideNext()
+    </Binding>
+    <Binding name="SHMONEY_GUIDE_PREV" category="ADDONS">
+        Shmoney_GuidePrev()
+    </Binding>
+</Bindings>

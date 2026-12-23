@@ -152,7 +152,13 @@ W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
 W.inInstance = false; W.Fire("PLAYER_ENTERING_WORLD")
 W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
 check("dungeon runs counted on each entry", rec.runs == 2, rec.runs)
+-- /reload inside the dungeon: the addon's memory is wiped (wasInInstance starts false), the saved session isn't
+ns.Session.current = nil; W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA"); W.inInstance = true
+ns.Session.Restore()
+W.Fire("PLAYER_ENTERING_WORLD")
+check("a /reload inside a dungeon is not a new run", ns.Session.current == rec and rec.runs == 2, rec.runs)
 ns.Session.Stop(true)
+W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA")
 
 print("Waiting state and reset")
 ns.Session.Start(farm); rec = ns.Session.current
@@ -524,6 +530,88 @@ ns.Session.current = nil
 ns.Session.Restore()
 check("unfinished session restored, waiting for the next kill or loot", ns.Session.current == active and not active.paused and active.waiting == true)
 ns.Session.Stop(true)
+
+print("Long break ends the session")
+ns.Session.Start(farm)
+ns.Session.Begin(ns.Session.current); W.Tick(120)
+local stale = ns.charDB.active
+local nSaved = #ns.db.sessions
+ns.Session.current = nil
+W.now = W.now + 600 -- 10 minutes away: still the same session
+ns.Session.Restore()
+check("short break resumes the session", ns.Session.current == stale)
+ns.Session.current = nil
+W.now = W.now + 3 * 86400 -- logged off for a few days
+ns.Session.Restore()
+check("long break saves the old session and starts nothing", ns.Session.current == nil and ns.charDB.active == nil
+    and #ns.db.sessions == nSaved + 1 and ns.db.sessions[#ns.db.sessions].active >= 120)
+stale.seenAt = nil; stale.stop = nil
+ns.charDB.active, nSaved = stale, #ns.db.sessions
+ns.Session.Restore()
+check("old session without seenAt is closed too", ns.Session.current == nil and #ns.db.sessions == nSaved + 1)
+for _ = 1, 2 do table.remove(ns.db.sessions) end -- later tests count the saved sessions
+
+print("Dungeon run guide (Zul'Farrak)")
+do
+    local G = ns.Guide
+    local realIn = IsInInstance
+    IsInInstance = function() if W.inInstance then return true, "party" end return false, "none" end
+    GetInstanceInfo = function() return "Zul'Farrak", "party", 1, "Normal", 5, 0, false, 209 end
+    W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA")
+    ns.charDB.entries, ns.charDB.lastInst, ns.charDB.guide, ns.charDB.guideRuns = nil, nil, nil, nil
+    local classes = {}
+    for _, f in ipairs(ns.Farms()) do
+        if f.guide and f.guide.instance == 209 then for _, c in ipairs(f.classes or {}) do classes[c] = f end end
+    end
+    local n = 0; for _ in pairs(classes) do n = n + 1 end
+    check("ZF guides for 9 classes", n == 9, n)
+    local mage = classes.MAGE
+    check("guide has the Tanaris entrance and boss steps", mage.guide.entrance.map and mage.guide.entrance.x and mage.guide.steps[3].boss == "Antu'sul")
+    local palSteps = {}; for _, st in ipairs(classes.PALADIN.guide.steps) do palSteps[#palSteps + 1] = st.boss or "" end
+    check("the paladin route skips Antu'sul", not table.concat(palSteps, ","):find("Antu"))
+    check("your class's guide comes first", G.ForInstance(209)[1] == mage)
+
+    G.Start(mage, true)
+    check("outside: starts at the ride in", ns.charDB.guide.step == 1 and mage.guide.steps[1].out)
+    W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+    check("going in starts the run at the first inside step and counts an entry", ns.charDB.guide.step == 2 and ns.charDB.guide.inside and G.EntriesThisHour() == 1)
+    W.Fire("ENCOUNTER_END", 594, "Antu'sul", 1, 5, 1)
+    check("a boss kill moves the card on", mage.guide.steps[ns.charDB.guide.step].boss == "Theka")
+    W.Fire("ENCOUNTER_END", 595, "Theka the Martyr", 1, 5, 0)
+    check("a wipe doesn't", mage.guide.steps[ns.charDB.guide.step].boss == "Theka")
+    W.Fire("ENCOUNTER_END", 596, "Witch Doctor Zum'rah", 1, 5, 1)
+    check("killing a later boss jumps past it", mage.guide.steps[ns.charDB.guide.step - 1].boss == "Zum'rah")
+    G.Restore(); W.Fire("PLAYER_ENTERING_WORLD")
+    check("a /reload inside isn't an entry", G.EntriesThisHour() == 1 and ns.charDB.guide.inside)
+    W.Tick(300)
+    W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA")
+    local st = mage.guide.steps[ns.charDB.guide.step]
+    check("walking out goes to the reset step and saves the run time", st.out and st.t:find("Reset") and ns.charDB.guideRuns[mage.id].best >= 300)
+    for _ = 1, 4 do W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD"); W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA") end
+    check("5 entries an hour: the card says when the next one is free", G.EntriesThisHour() == 5 and G.NextEntryIn() > 3000)
+    W.now = W.now + 3601
+    check("an hour later you can go in again", G.NextEntryIn() == 0)
+    G.Next(); G.Go(#mage.guide.steps + 1)
+    check("past the last step the guide starts over", ns.charDB.guide.step == 1)
+
+    G.Stop()
+    W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+    check("entering ZF opens the guide for your class", G.Farm() == mage)
+    ns.Session.current = nil; ns.charDB.active = nil
+    local rec = ns.Session.AutoStart("mob")
+    check("the auto session inside is the guide's route", rec and rec.farm == mage.id and rec.instance and rec.instance.id == 209)
+    ns.Session.Stop(true)
+    G.Slash("off")
+    check("/shmoney guide off closes it", G.Farm() == nil)
+    W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA"); W.inInstance = true; W.Fire("PLAYER_ENTERING_WORLD")
+    check("after you close it, it doesn't open by itself there again", G.Farm() == nil)
+    G.Start(mage)
+    check("starting one yourself brings it back", G.Farm() == mage and not ns.charDB.guideOff[209])
+    G.Stop()
+    W.inInstance = false; W.Fire("ZONE_CHANGED_NEW_AREA")
+    IsInInstance, GetInstanceInfo = realIn, nil
+    ns.charDB.entries, ns.charDB.lastInst, ns.charDB.guideRuns, ns.charDB.guideOff = nil, nil, nil, nil
+end
 
 print("Targeting macro")
 local body, count = ns.Macros.Body({ "Black Slayer", "Scorpok Stinger" })
